@@ -94,12 +94,15 @@ class AddStudentDialog(tk.Toplevel):
             if first_entry is None:
                 first_entry = entry
 
-        footer = tk.Frame(body, bg=COLORS["card"])
-        footer.pack(fill="x", pady=(10, 0))
-        make_button(footer, "Cancel", self.destroy, variant="secondary").pack(side="right", padx=(8, 0))
-        make_button(footer, "Register Student", self._submit, variant="primary").pack(side="right")
+        footer_wrap = tk.Frame(self, bg=COLORS["row_alt"], padx=24, pady=14)
+        footer_wrap.pack(side="bottom", fill="x")
+        tk.Frame(self, bg=COLORS["border"], height=1).pack(side="bottom", fill="x")
+
+        make_button(footer_wrap, "Cancel", self.destroy, variant="secondary").pack(side="right", padx=(8, 0))
+        make_button(footer_wrap, "Register Student", self._submit, variant="primary").pack(side="right")
 
         self.bind("<Escape>", lambda _: self.destroy())
+        self.bind("<Return>", lambda _: self._submit())
         if first_entry:
             first_entry.focus_set()
 

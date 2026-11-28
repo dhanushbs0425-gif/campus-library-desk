@@ -50,13 +50,15 @@ COLORS = {
 
 
 def center_window(win: tk.Toplevel, width: int, height: int) -> None:
-    """Center a Toplevel dialog relative to the screen."""
+    """Center a Toplevel dialog, expanding if natural widget height exceeds height."""
     win.update_idletasks()
+    final_w = max(width, win.winfo_reqwidth())
+    final_h = max(height, win.winfo_reqheight() + 6)
     screen_w = win.winfo_screenwidth()
     screen_h = win.winfo_screenheight()
-    x = max(0, (screen_w - width) // 2)
-    y = max(0, (screen_h - height) // 2)
-    win.geometry(f"{width}x{height}+{x}+{y}")
+    x = max(0, (screen_w - final_w) // 2)
+    y = max(0, (screen_h - final_h) // 2)
+    win.geometry(f"{final_w}x{final_h}+{x}+{y}")
 
 
 def draw_rounded_rect(
@@ -616,17 +618,20 @@ class BookFormDialog(tk.Toplevel):
             font=("Segoe UI", 10),
         ).pack(fill="x")
 
-        footer = tk.Frame(body, bg=COLORS["card"])
-        footer.pack(fill="x", pady=(10, 0))
-        make_button(footer, "Cancel", self.destroy, variant="secondary").pack(side="right", padx=(8, 0))
+        footer_wrap = tk.Frame(self, bg=COLORS["row_alt"], padx=24, pady=14)
+        footer_wrap.pack(side="bottom", fill="x")
+        tk.Frame(self, bg=COLORS["border"], height=1).pack(side="bottom", fill="x")
+
+        make_button(footer_wrap, "Cancel", self.destroy, variant="secondary").pack(side="right", padx=(8, 0))
         make_button(
-            footer,
+            footer_wrap,
             "Save Changes" if self.is_edit else "Add Book",
             self._submit,
             variant="primary",
         ).pack(side="right")
 
         self.bind("<Escape>", lambda _: self.destroy())
+        self.bind("<Return>", lambda _: self._submit())
         title_entry.focus_set()
 
     def _submit(self) -> None:

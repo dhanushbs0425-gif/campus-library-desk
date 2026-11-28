@@ -118,10 +118,12 @@ class ReturnConfirmDialog(tk.Toplevel):
                 r, text=val, font=("Segoe UI", 9, "bold" if idx >= 5 else "normal"), fg=val_color, bg=COLORS["row_alt"], anchor="w"
             ).pack(side="left", fill="x", expand=True)
 
-        footer = tk.Frame(body, bg=COLORS["card"])
-        footer.pack(fill="x")
-        make_button(footer, "Cancel", self.destroy, variant="secondary").pack(side="right", padx=(8, 0))
-        make_button(footer, "Confirm Return", self._confirm, variant="success").pack(side="right")
+        footer_wrap = tk.Frame(self, bg=COLORS["row_alt"], padx=24, pady=14)
+        footer_wrap.pack(side="bottom", fill="x")
+        tk.Frame(self, bg=COLORS["border"], height=1).pack(side="bottom", fill="x")
+
+        make_button(footer_wrap, "Cancel", self.destroy, variant="secondary").pack(side="right", padx=(8, 0))
+        make_button(footer_wrap, "Confirm Return", self._confirm, variant="success").pack(side="right")
 
         self.bind("<Escape>", lambda _: self.destroy())
 
