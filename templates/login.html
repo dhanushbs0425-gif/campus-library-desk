@@ -1,0 +1,139 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Sign In – Campus Library Desk</title>
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}" />
+</head>
+<body>
+  <div class="login-shell">
+    <!-- Left Dark Navy Branding Panel -->
+    <section class="login-brand">
+      <div class="login-brand-inner">
+        <div class="brand-emblem">
+          <svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="white" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"></path>
+            <path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"></path>
+          </svg>
+        </div>
+        <h1>Campus Library Desk</h1>
+        <p class="login-subtitle">Smart Library Management System</p>
+
+        <div class="feature-list">
+          <div class="feature-item">
+            <div class="feature-icon">
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="8"></circle><line x1="21" y1="21" x2="16.65" y2="16.65"></line></svg>
+            </div>
+            <div>
+              <strong>Unified Book Catalogue</strong>
+              <span>Instant search across titles, authors, categories, and Book IDs</span>
+            </div>
+          </div>
+
+          <div class="feature-item">
+            <div class="feature-icon">
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="17 1 21 5 17 9"></polyline><path d="M3 11V9a4 4 0 0 1 4-4h14"></path><polyline points="7 23 3 19 7 15"></polyline><path d="M21 13v2a4 4 0 0 1-4 4H3"></path></svg>
+            </div>
+            <div>
+              <strong>Automated Issue &amp; Return</strong>
+              <span>7-day loan window and up to 3 active books per student</span>
+            </div>
+          </div>
+
+          <div class="feature-item">
+            <div class="feature-icon">
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"></circle><path d="M12 6v6l4 2"></path></svg>
+            </div>
+            <div>
+              <strong>Smart Fine Engine</strong>
+              <span>Automatic overdue tracking at ₹2/day, capped at ₹50 per book</span>
+            </div>
+          </div>
+
+          <div class="feature-item">
+            <div class="feature-icon">
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="11" width="18" height="11" rx="2"></rect><path d="M7 11V7a5 5 0 0 1 10 0v4"></path></svg>
+            </div>
+            <div>
+              <strong>Role-Based Portal</strong>
+              <span>Dedicated dashboards for Students and Librarians</span>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div class="brand-footer">
+        <div class="brand-footer-tag">Localhost Portal • Encrypted Storage</div>
+        <p>Protected with salted PBKDF2-HMAC-SHA256 authentication and persistent SQLite storage.</p>
+      </div>
+    </section>
+
+    <!-- Right Sign In Form Card -->
+    <section class="login-form-pane">
+      <div class="login-card">
+        <h2>Welcome back</h2>
+        <p class="muted-sub">Sign in with your Student or Librarian credentials.</p>
+
+        {% with messages = get_flashed_messages(with_categories=true) %}
+          {% if messages %}
+            {% for cat, msg in messages %}
+              <div class="alert alert-{{ 'danger' if cat == 'error' else 'info' }}">{{ msg }}</div>
+            {% endfor %}
+          {% endif %}
+        {% endwith %}
+
+        {% if error_message %}
+          <div class="alert alert-danger" role="alert">{{ error_message }}</div>
+        {% endif %}
+
+        <form method="POST" action="{{ url_for('login.login_page') }}" autocomplete="off">
+          <div class="form-group">
+            <label class="form-label" for="usernameInput">Username</label>
+            <input
+              id="usernameInput"
+              name="username"
+              type="text"
+              class="form-control"
+              placeholder="Enter your username"
+              value="{{ last_username or '' }}"
+              {% if is_blocked %}disabled{% else %}required autofocus{% endif %}
+            />
+          </div>
+
+          <div class="form-group">
+            <label class="form-label" for="passwordInput">Password</label>
+            <div class="password-wrap">
+              <input
+                id="passwordInput"
+                name="password"
+                type="password"
+                class="form-control"
+                placeholder="Enter your password"
+                {% if is_blocked %}disabled{% else %}required{% endif %}
+              />
+              <button type="button" class="pw-toggle" id="pwToggleBtn" {% if is_blocked %}disabled{% endif %}>Show</button>
+            </div>
+          </div>
+
+          <p style="font-size: 12.5px; margin: -4px 0 20px; color: {{ '#b91c1c' if failed_attempts > 0 else 'var(--muted)' }}; font-weight: {{ '600' if failed_attempts > 0 else '400' }};">
+            {% if is_blocked %}
+              Login disabled for security ({{ max_attempts }}/{{ max_attempts }} failed attempts).
+            {% elif failed_attempts > 0 %}
+              Failed attempts: {{ failed_attempts }} / {{ max_attempts }}
+            {% else %}
+              Security policy: Access blocks after {{ max_attempts }} consecutive failed attempts.
+            {% endif %}
+          </p>
+
+          <button type="submit" class="btn btn-primary btn-lg" {% if is_blocked %}disabled{% endif %}>
+            Sign In to Library Desk
+          </button>
+        </form>
+      </div>
+    </section>
+  </div>
+
+  <script src="{{ url_for('static', filename='js/app.js') }}"></script>
+</body>
+</html>

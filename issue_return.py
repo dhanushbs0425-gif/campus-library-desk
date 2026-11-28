@@ -1,742 +1,151 @@
 """
-issue_return.py - High-Level Issue, Return & Student Borrowings UI.
+issue_return.py - Book Issue, Return & Student Borrowings Blueprint.
 
-Provides:
-- IssueReturnFrame for Librarians: rounded cards, live student quota progress
-  meter, segmented status pills, sortable records, and custom ReturnConfirmDialog
-- StudentBorrowingsFrame for Students: borrowed books, due dates, overdue & fines
+Handles:
+- Librarian Issue & Return desk (enforces max 3 books/student, auto 7-day due date)
+- Automated overdue fine calculation (₹2/overdue day, capped at ₹50)
+- Student Borrowed Books & Fines portal
 """
 
 from datetime import date, timedelta
-import tkinter as tk
-from tkinter import messagebox, ttk
-from typing import Any, Callable, Dict, List, Optional
 
-from books import (
-    COLORS,
-    ModernEntry,
-    RoundedCard,
-    SegmentedControl,
-    center_window,
-    draw_rounded_rect,
-    enable_treeview_sorting,
-    make_button,
+from flask import (
+    Blueprint,
+    current_app,
+    flash,
+    g,
+    redirect,
+    render_template,
+    request,
+    url_for,
 )
+
 from database import (
-    DatabaseManager,
     FINE_PER_OVERDUE_DAY,
     LOAN_DURATION_DAYS,
     MAX_ACTIVE_BOOKS,
     MAX_FINE_PER_BOOK,
     ValidationError,
-    calculate_overdue_and_fine,
 )
+from login import librarian_required, login_required
 
 
-def _format_status_badge(display_status: str) -> str:
-    if display_status == "Overdue":
-        return "⚠ Overdue"
-    if display_status == "Returned":
-        return "✔ Returned"
-    return "● Issued"
+issue_return_bp = Blueprint("issue_return", __name__)
 
 
-class ReturnConfirmDialog(tk.Toplevel):
-    """Styled modal confirming book return with overdue days and fine breakdown."""
+@issue_return_bp.route("/issue-return", methods=["GET"])
+@librarian_required
+def issue_return_desk():
+    """Render the Librarian Issue & Return management page."""
+    status_filter = request.args.get("status", "All")
+    query = request.args.get("q", "").strip()
+    preselect_book_id = request.args.get("book_id", type=int)
 
-    def __init__(
-        self,
-        parent: tk.Misc,
-        record: Dict[str, Any],
-        on_confirm: Callable[[], None],
-    ) -> None:
-        super().__init__(parent)
-        self.record = record
-        self.on_confirm = on_confirm
+    students = current_app.db.get_all_students()
+    available_books = current_app.db.search_books(availability_filter="Available")
+    records = current_app.db.get_all_issue_records(
+        status_filter=status_filter,
+        search_query=query,
+    )
 
-        self.title("Confirm Book Return")
-        self.configure(bg=COLORS["card"])
-        self.resizable(False, False)
-        self.transient(parent.winfo_toplevel())
-        self.grab_set()
+    today = date.today()
+    due_dt = today + timedelta(days=LOAN_DURATION_DAYS)
 
-        self._build_ui()
-        center_window(self, 470, 420)
+    return render_template(
+        "issue_return.html",
+        active_nav="issue_return",
+        students=students,
+        available_books=available_books,
+        records=records,
+        status_filter=status_filter,
+        query=query,
+        preselect_book_id=preselect_book_id,
+        today_str=today.isoformat(),
+        due_str=due_dt.isoformat(),
+        max_active_books=MAX_ACTIVE_BOOKS,
+        loan_days=LOAN_DURATION_DAYS,
+        fine_per_day=FINE_PER_OVERDUE_DAY,
+        max_fine=MAX_FINE_PER_BOOK,
+    )
 
-    def _build_ui(self) -> None:
-        today_str = date.today().isoformat()
-        overdue_days, fine_amount = calculate_overdue_and_fine(self.record["due_date"], today_str)
 
-        header = tk.Frame(self, bg=COLORS["navy"], padx=24, pady=18)
-        header.pack(fill="x")
-        tk.Label(
-            header,
-            text="Confirm Book Return",
-            font=("Segoe UI", 13, "bold"),
-            fg="#FFFFFF",
-            bg=COLORS["navy"],
-        ).pack(anchor="w")
+@issue_return_bp.route("/issue", methods=["POST"])
+@librarian_required
+def issue_book():
+    """Issue an available book to a student."""
+    student_id = request.form.get("student_id", type=int)
+    book_id = request.form.get("book_id", type=int)
 
-        body = tk.Frame(self, bg=COLORS["card"], padx=24, pady=20)
-        body.pack(fill="both", expand=True)
+    if not student_id or not book_id:
+        flash("Please select both a student and an available book.", "error")
+        return redirect(url_for("issue_return.issue_return_desk"))
 
-        tk.Label(
-            body,
-            text="Review the calculated overdue days and fine before completing this return:",
-            font=("Segoe UI", 9),
-            fg=COLORS["muted"],
-            bg=COLORS["card"],
-            anchor="w",
-        ).pack(fill="x", pady=(0, 14))
-
-        summary = tk.Frame(
-            body,
-            bg=COLORS["row_alt"],
-            highlightbackground=COLORS["border"],
-            highlightthickness=1,
-            padx=16,
-            pady=14,
+    try:
+        receipt = current_app.db.issue_book(
+            book_id=book_id,
+            student_id=student_id,
+            issued_by_id=g.user["id"],
         )
-        summary.pack(fill="x", pady=(0, 18))
-
-        rows = [
-            ("Issue ID", f"#{self.record['issue_id']}", COLORS["text"]),
-            ("Book", f"[{self.record['book_code']}] {self.record['book_title']}", COLORS["text"]),
-            ("Student", self.record["student_name"], COLORS["text"]),
-            ("Due Date", self.record["due_date"], COLORS["text"]),
-            ("Return Date", today_str, COLORS["text"]),
-            ("Overdue Days", f"{overdue_days} day(s)", COLORS["danger"] if overdue_days > 0 else COLORS["success"]),
-            ("Fine Payable", f"₹{fine_amount}", COLORS["danger"] if fine_amount > 0 else COLORS["success"]),
-        ]
-        for idx, (lbl, val, val_color) in enumerate(rows):
-            r = tk.Frame(summary, bg=COLORS["row_alt"], pady=3)
-            r.pack(fill="x")
-            tk.Label(
-                r, text=f"{lbl}:", font=("Segoe UI", 9, "bold"), fg=COLORS["muted"], bg=COLORS["row_alt"], width=14, anchor="w"
-            ).pack(side="left")
-            tk.Label(
-                r, text=val, font=("Segoe UI", 9, "bold" if idx >= 5 else "normal"), fg=val_color, bg=COLORS["row_alt"], anchor="w"
-            ).pack(side="left", fill="x", expand=True)
-
-        footer_wrap = tk.Frame(self, bg=COLORS["row_alt"], padx=24, pady=14)
-        footer_wrap.pack(side="bottom", fill="x")
-        tk.Frame(self, bg=COLORS["border"], height=1).pack(side="bottom", fill="x")
-
-        make_button(footer_wrap, "Cancel", self.destroy, variant="secondary").pack(side="right", padx=(8, 0))
-        make_button(footer_wrap, "Confirm Return", self._confirm, variant="success").pack(side="right")
-
-        self.bind("<Escape>", lambda _: self.destroy())
-
-    def _confirm(self) -> None:
-        self.destroy()
-        self.on_confirm()
-
-
-class IssueReturnFrame(tk.Frame):
-    """Librarian workspace for issuing books and processing returns."""
-
-    def __init__(
-        self,
-        parent: tk.Misc,
-        db: DatabaseManager,
-        librarian_user: Dict[str, Any],
-        on_data_changed: Optional[Callable[[str], None]] = None,
-    ) -> None:
-        super().__init__(parent, bg=COLORS["bg"])
-        self.db = db
-        self.librarian_user = librarian_user
-        self.on_data_changed = on_data_changed
-
-        self.student_var = tk.StringVar()
-        self.book_var = tk.StringVar()
-        self.search_var = tk.StringVar()
-        self.status_filter_var = tk.StringVar(value="All")
-
-        self._student_map: Dict[str, Dict[str, Any]] = {}
-        self._book_map: Dict[str, Dict[str, Any]] = {}
-        self._row_record_map: Dict[str, Dict[str, Any]] = {}
-
-        self._build_ui()
-        self.refresh_data()
-
-    def _build_ui(self) -> None:
-        issue_card = RoundedCard(self, parent_bg=COLORS["bg"], padx=20, pady=16)
-        issue_card.pack(fill="x", pady=(0, 12))
-
-        header_row = tk.Frame(issue_card.body, bg=COLORS["card"])
-        header_row.pack(fill="x", pady=(0, 12))
-
-        tk.Label(
-            header_row,
-            text="Issue Book to Student",
-            font=("Segoe UI", 12, "bold"),
-            fg=COLORS["text"],
-            bg=COLORS["card"],
-        ).pack(side="left")
-
-        tk.Label(
-            header_row,
-            text=(
-                f"Policy: Max {MAX_ACTIVE_BOOKS} active books  •  "
-                f"{LOAN_DURATION_DAYS}-day loan  •  "
-                f"₹{FINE_PER_OVERDUE_DAY}/day fine (max ₹{MAX_FINE_PER_BOOK})"
-            ),
-            font=("Segoe UI", 9, "bold"),
-            fg=COLORS["primary"],
-            bg=COLORS["primary_soft"],
-            padx=12,
-            pady=4,
-        ).pack(side="right")
-
-        form_grid = tk.Frame(issue_card.body, bg=COLORS["card"])
-        form_grid.pack(fill="x")
-        form_grid.grid_columnconfigure(0, weight=3)
-        form_grid.grid_columnconfigure(1, weight=4)
-        form_grid.grid_columnconfigure(2, weight=2)
-        form_grid.grid_columnconfigure(3, weight=2)
-        form_grid.grid_columnconfigure(4, weight=1)
-
-        tk.Label(
-            form_grid, text="Select Student", font=("Segoe UI", 9, "bold"), fg=COLORS["text"], bg=COLORS["card"]
-        ).grid(row=0, column=0, sticky="w", padx=(0, 10), pady=(0, 4))
-        self.student_combo = ttk.Combobox(
-            form_grid, textvariable=self.student_var, state="readonly", font=("Segoe UI", 9)
-        )
-        self.student_combo.grid(row=1, column=0, sticky="ew", padx=(0, 10))
-        self.student_combo.bind("<<ComboboxSelected>>", lambda _: self._update_student_quota_banner())
-
-        tk.Label(
-            form_grid, text="Select Available Book", font=("Segoe UI", 9, "bold"), fg=COLORS["text"], bg=COLORS["card"]
-        ).grid(row=0, column=1, sticky="w", padx=(0, 10), pady=(0, 4))
-        self.book_combo = ttk.Combobox(
-            form_grid, textvariable=self.book_var, state="readonly", font=("Segoe UI", 9)
-        )
-        self.book_combo.grid(row=1, column=1, sticky="ew", padx=(0, 10))
-
-        tk.Label(
-            form_grid, text="Issue Date (Auto)", font=("Segoe UI", 9, "bold"), fg=COLORS["text"], bg=COLORS["card"]
-        ).grid(row=0, column=2, sticky="w", padx=(0, 10), pady=(0, 4))
-        self.issue_date_label = tk.Label(
-            form_grid,
-            text=date.today().isoformat(),
-            font=("Segoe UI", 10, "bold"),
-            fg=COLORS["text"],
-            bg=COLORS["bg"],
-            padx=10,
-            pady=5,
-            anchor="w",
-        )
-        self.issue_date_label.grid(row=1, column=2, sticky="ew", padx=(0, 10))
-
-        tk.Label(
-            form_grid, text="Due Date (+7 Days)", font=("Segoe UI", 9, "bold"), fg=COLORS["text"], bg=COLORS["card"]
-        ).grid(row=0, column=3, sticky="w", padx=(0, 10), pady=(0, 4))
-        self.due_date_label = tk.Label(
-            form_grid,
-            text=(date.today() + timedelta(days=LOAN_DURATION_DAYS)).isoformat(),
-            font=("Segoe UI", 10, "bold"),
-            fg=COLORS["primary"],
-            bg=COLORS["primary_soft"],
-            padx=10,
-            pady=5,
-            anchor="w",
-        )
-        self.due_date_label.grid(row=1, column=3, sticky="ew", padx=(0, 10))
-
-        self.issue_btn = make_button(
-            form_grid, "Issue Book", self._handle_issue_book, variant="primary", padx=16, pady=7
-        )
-        self.issue_btn.grid(row=1, column=4, sticky="ew")
-
-        self.quota_row = tk.Frame(issue_card.body, bg=COLORS["success_bg"], padx=12, pady=7)
-        self.quota_row.pack(fill="x", pady=(12, 0))
-
-        self.quota_banner = tk.Label(
-            self.quota_row,
-            text="",
-            font=("Segoe UI", 9, "bold"),
-            fg=COLORS["success"],
-            bg=COLORS["success_bg"],
-            anchor="w",
-        )
-        self.quota_banner.pack(side="left", fill="x", expand=True)
-
-        self.quota_canvas = tk.Canvas(
-            self.quota_row, width=110, height=12, bg=COLORS["success_bg"], highlightthickness=0
-        )
-        self.quota_canvas.pack(side="right", padx=(10, 0))
-
-        # --------------------------------------------------------------
-        # Bottom Card: Records Table & Return Processing
-        # --------------------------------------------------------------
-        records_card = RoundedCard(self, parent_bg=COLORS["bg"], padx=18, pady=14)
-        records_card.pack(fill="both", expand=True)
-
-        toolbar = tk.Frame(records_card.body, bg=COLORS["card"])
-        toolbar.pack(fill="x", pady=(0, 12))
-
-        tk.Label(
-            toolbar,
-            text="Issue & Return Records",
-            font=("Segoe UI", 11, "bold"),
-            fg=COLORS["text"],
-            bg=COLORS["card"],
-        ).pack(side="left", padx=(0, 14))
-
-        self.search_box = ModernEntry(
-            toolbar,
-            textvariable=self.search_var,
-            placeholder="Search records... (Ctrl+F)",
-            icon="search",
-            width=22,
-            on_change=self._load_records_table,
-        )
-        self.search_box.pack(side="left", padx=(0, 10))
-
-        self.status_seg = SegmentedControl(
-            toolbar,
-            options=("All", "Issued", "Overdue", "Returned"),
-            initial="All",
-            on_change=self._set_status_filter,
-        )
-        self.status_seg.pack(side="left", padx=(0, 8))
-
-        make_button(toolbar, "Reset", self._clear_filters, variant="secondary", padx=10, pady=5).pack(
-            side="left"
-        )
-
-        self.return_btn = make_button(
-            toolbar,
-            "Process Return",
-            self._handle_return_selected,
-            variant="success",
-            padx=14,
-            pady=6,
-        )
-        self.return_btn.pack(side="right")
-
-        table_wrap = tk.Frame(records_card.body, bg=COLORS["card"])
-        table_wrap.pack(fill="both", expand=True)
-
-        columns = (
-            "issue_id",
-            "book_code",
-            "book_title",
-            "student_name",
-            "issue_date",
-            "due_date",
-            "return_date",
-            "overdue_days",
-            "fine",
-            "status",
-        )
-        self.tree = ttk.Treeview(table_wrap, columns=columns, show="headings", selectmode="browse")
-        y_scroll = ttk.Scrollbar(table_wrap, orient="vertical", command=self.tree.yview)
-        self.tree.configure(yscrollcommand=y_scroll.set)
-        self.tree.pack(side="left", fill="both", expand=True)
-        y_scroll.pack(side="right", fill="y")
-
-        col_defs = {
-            "issue_id": ("Issue #", 65, "center"),
-            "book_code": ("Book ID", 80, "center"),
-            "book_title": ("Book Title", 215, "w"),
-            "student_name": ("Student", 145, "w"),
-            "issue_date": ("Issue Date", 95, "center"),
-            "due_date": ("Due Date", 95, "center"),
-            "return_date": ("Return Date", 95, "center"),
-            "overdue_days": ("Overdue Days", 95, "center"),
-            "fine": ("Fine (₹)", 80, "center"),
-            "status": ("Status", 100, "center"),
-        }
-        col_labels = {}
-        for col, (label, width, anchor) in col_defs.items():
-            self.tree.heading(col, text=label)
-            self.tree.column(col, width=width, anchor=anchor, minwidth=60)
-            col_labels[col] = label
-
-        enable_treeview_sorting(
-            self.tree,
-            col_labels,
-            numeric_cols=("issue_id", "overdue_days", "fine"),
-        )
-
-        self.tree.tag_configure("issued", background="#FFFFFF", foreground=COLORS["text"])
-        self.tree.tag_configure("overdue", background="#FEF2F2", foreground=COLORS["danger"])
-        self.tree.tag_configure("returned", background=COLORS["row_alt"], foreground=COLORS["success"])
-        self.tree.bind("<Double-1>", lambda _: self._handle_return_selected())
-
-        self.footer_label = tk.Label(
-            records_card.body,
-            text="",
-            font=("Segoe UI", 9),
-            fg=COLORS["muted"],
-            bg=COLORS["card"],
-            anchor="w",
-        )
-        self.footer_label.pack(fill="x", pady=(8, 0))
-
-    def focus_search(self) -> None:
-        self.search_box.entry.focus_set()
-        self.search_box.entry.select_range(0, tk.END)
-
-    def _set_status_filter(self, status_opt: str) -> None:
-        self.status_filter_var.set(status_opt)
-        self._load_records_table()
-
-    def _update_student_quota_banner(self) -> None:
-        student = self._student_map.get(self.student_var.get())
-        self.quota_canvas.delete("all")
-        if not student:
-            self.quota_row.config(bg=COLORS["warning_bg"])
-            self.quota_banner.config(
-                text="No registered students available.",
-                fg=COLORS["warning"],
-                bg=COLORS["warning_bg"],
-            )
-            self.quota_canvas.config(bg=COLORS["warning_bg"])
-            return
-
-        active = int(student["active_books"])
-        remaining = max(0, MAX_ACTIVE_BOOKS - active)
-        overdue = int(student["overdue_books"])
-
-        if remaining == 0:
-            bg, fg, bar_color = COLORS["danger_bg"], COLORS["danger"], COLORS["danger"]
-            msg = (
-                f"⚠  {student['full_name']} has reached the {MAX_ACTIVE_BOOKS}/{MAX_ACTIVE_BOOKS} active book limit. "
-                f"Return a book first."
-            )
-        else:
-            bg, fg, bar_color = COLORS["success_bg"], COLORS["success"], COLORS["primary"]
-            overdue_note = f"  •  ⚠ {overdue} overdue" if overdue else ""
-            msg = (
-                f"✔  {student['full_name']}: {active}/{MAX_ACTIVE_BOOKS} active books "
-                f"({remaining} slot{'s' if remaining != 1 else ''} remaining){overdue_note}"
-            )
-
-        self.quota_row.config(bg=bg)
-        self.quota_banner.config(text=msg, fg=fg, bg=bg)
-        self.quota_canvas.config(bg=bg)
-
-        draw_rounded_rect(self.quota_canvas, 0, 2, 108, 10, radius=4, fill="#CBD5E1", outline="")
-        if active > 0:
-            fill_w = max(10, int(108 * min(1.0, active / MAX_ACTIVE_BOOKS)))
-            draw_rounded_rect(self.quota_canvas, 0, 2, fill_w, 10, radius=4, fill=bar_color, outline="")
-
-    def preselect_book(self, book_id: int) -> None:
-        self.refresh_data()
-        for label, book in self._book_map.items():
-            if book["id"] == book_id:
-                self.book_var.set(label)
-                break
-
-    def refresh_data(self) -> None:
-        today = date.today()
-        self.issue_date_label.config(text=today.isoformat())
-        self.due_date_label.config(text=(today + timedelta(days=LOAN_DURATION_DAYS)).isoformat())
-
-        prev_student = self._student_map.get(self.student_var.get())
-        prev_student_id = prev_student["id"] if prev_student else None
-
-        students = self.db.get_all_students()
-        self._student_map.clear()
-        student_labels: List[str] = []
-        selected_stu_label = ""
-        for stu in students:
-            label = f"{stu['full_name']} ({stu['username']}) — {stu['active_books']}/{MAX_ACTIVE_BOOKS} active"
-            self._student_map[label] = stu
-            student_labels.append(label)
-            if prev_student_id is not None and stu["id"] == prev_student_id:
-                selected_stu_label = label
-
-        self.student_combo["values"] = student_labels
-        if selected_stu_label:
-            self.student_var.set(selected_stu_label)
-        elif student_labels:
-            self.student_var.set(student_labels[0])
-        else:
-            self.student_var.set("")
-        self._update_student_quota_banner()
-
-        avail_books = self.db.search_books(availability_filter="Available")
-        self._book_map.clear()
-        book_labels: List[str] = []
-        for bk in avail_books:
-            label = f"[{bk['book_code']}] {bk['title']} ({bk['available_copies']} avail)"
-            self._book_map[label] = bk
-            book_labels.append(label)
-        self.book_combo["values"] = book_labels
-        if book_labels and self.book_var.get() not in self._book_map:
-            self.book_var.set(book_labels[0])
-        elif not book_labels:
-            self.book_var.set("")
-
-        self._load_records_table()
-
-    def _load_records_table(self) -> None:
-        for iid in self.tree.get_children():
-            self.tree.delete(iid)
-        self._row_record_map.clear()
-
-        records = self.db.get_all_issue_records(
-            status_filter=self.status_filter_var.get(),
-            search_query=self.search_box.get_value(),
-        )
-
-        active_count = 0
-        overdue_count = 0
-        for rec in records:
-            if rec["status"] == "Issued":
-                active_count += 1
-            if rec["is_overdue"]:
-                overdue_count += 1
-                tag = "overdue"
-            elif rec["status"] == "Returned":
-                tag = "returned"
-            else:
-                tag = "issued"
-
-            iid = self.tree.insert(
-                "",
-                "end",
-                values=(
-                    f"#{rec['issue_id']}",
-                    rec["book_code"],
-                    rec["book_title"],
-                    rec["student_name"],
-                    rec["issue_date"],
-                    rec["due_date"],
-                    rec["return_date"] or "—",
-                    rec["overdue_days"],
-                    f"₹{rec['current_fine']}",
-                    _format_status_badge(rec["display_status"]),
-                ),
-                tags=(tag,),
-            )
-            self._row_record_map[iid] = rec
-
-        self.footer_label.config(
-            text=(
-                f"Showing {len(records)} record(s)  •  Active: {active_count}  •  "
-                f"Overdue: {overdue_count}  •  Double-click an active row to process return"
-            )
-        )
-
-    def _clear_filters(self) -> None:
-        self.search_box.clear()
-        self.status_seg.select("All", trigger=False)
-        self.status_filter_var.set("All")
-        self._load_records_table()
-
-    def _handle_issue_book(self) -> None:
-        student = self._student_map.get(self.student_var.get())
-        book = self._book_map.get(self.book_var.get())
-
-        if not student:
-            messagebox.showwarning("Missing Student", "Please select a registered student.", parent=self)
-            return
-        if not book:
-            messagebox.showwarning("Missing Book", "Please select an available book to issue.", parent=self)
-            return
-
-        try:
-            receipt = self.db.issue_book(
-                book_id=book["id"],
-                student_id=student["id"],
-                issued_by_id=self.librarian_user["id"],
-            )
-        except ValidationError as exc:
-            messagebox.showerror("Cannot Issue Book", str(exc), parent=self)
-            return
-
-        toast = (
+        flash(
             f"Issued [{receipt['book_code']}] {receipt['book_title']} to "
-            f"{receipt['student_name']} (Due {receipt['due_date']})."
+            f"{receipt['student_name']} (Due: {receipt['due_date']}).",
+            "success",
         )
-        self.refresh_data()
-        if self.on_data_changed:
-            self.on_data_changed(toast)
+    except ValidationError as exc:
+        flash(str(exc), "error")
 
-    def _handle_return_selected(self) -> None:
-        selected = self.tree.selection()
-        if not selected:
-            messagebox.showinfo(
-                "No Record Selected",
-                "Please select an active ('Issued' or 'Overdue') record to return.",
-                parent=self,
+    return redirect(url_for("issue_return.issue_return_desk"))
+
+
+@issue_return_bp.route("/return/<int:issue_id>", methods=["POST"])
+@librarian_required
+def return_book(issue_id: int):
+    """Process a book return, compute fine, and restore available copies."""
+    try:
+        result = current_app.db.return_book(issue_id)
+        if result["fine_amount"] > 0:
+            flash(
+                f"Returned [{result['book_code']}] {result['book_title']} "
+                f"({result['overdue_days']} overdue day(s) • Fine: ₹{result['fine_amount']}).",
+                "info",
             )
-            return
-
-        rec = self._row_record_map.get(selected[0])
-        if not rec:
-            return
-        if rec["status"] == "Returned":
-            messagebox.showinfo(
-                "Already Returned",
-                f"Issue #{rec['issue_id']} was already returned on {rec['return_date']}.",
-                parent=self,
+        else:
+            flash(
+                f"Returned [{result['book_code']}] {result['book_title']} on time (No fine).",
+                "success",
             )
-            return
+    except ValidationError as exc:
+        flash(str(exc), "error")
 
-        def _execute_return() -> None:
-            try:
-                result = self.db.return_book(rec["issue_id"])
-            except ValidationError as exc:
-                messagebox.showerror("Return Error", str(exc), parent=self)
-                return
-
-            toast = (
-                f"Returned [{result['book_code']}] {result['book_title']} • "
-                f"Fine: ₹{result['fine_amount']} • Copies updated."
-            )
-            self.refresh_data()
-            if self.on_data_changed:
-                self.on_data_changed(toast)
-
-        ReturnConfirmDialog(self, rec, on_confirm=_execute_return)
+    next_url = request.form.get("next") or url_for("issue_return.issue_return_desk")
+    return redirect(next_url)
 
 
-class StudentBorrowingsFrame(tk.Frame):
-    """Student view displaying borrowed books, issue/due dates, and fines."""
+@issue_return_bp.route("/my-books", methods=["GET"])
+@login_required
+def my_books():
+    """Render the Student's borrowed books, due dates, overdue days, and fines."""
+    if g.user["role"] != "Student":
+        return redirect(url_for("issue_return.issue_return_desk"))
 
-    def __init__(self, parent: tk.Misc, db: DatabaseManager, student_user: Dict[str, Any]) -> None:
-        super().__init__(parent, bg=COLORS["bg"])
-        self.db = db
-        self.student_user = student_user
-        self.filter_var = tk.StringVar(value="Active Loans")
+    view_mode = request.args.get("view", "Active")
+    records = current_app.db.get_student_issue_records(
+        g.user["id"],
+        active_only=(view_mode == "Active"),
+    )
+    if view_mode == "Returned":
+        records = [r for r in records if r["status"] == "Returned"]
 
-        self._build_ui()
-        self.refresh_data()
+    stats = current_app.db.get_student_stats(g.user["id"])
 
-    def _build_ui(self) -> None:
-        toolbar_card = RoundedCard(self, parent_bg=COLORS["bg"], padx=18, pady=14)
-        toolbar_card.pack(fill="x", pady=(0, 12))
-
-        tk.Label(
-            toolbar_card.body,
-            text="My Borrowed Books & Fine Details",
-            font=("Segoe UI", 12, "bold"),
-            fg=COLORS["text"],
-            bg=COLORS["card"],
-        ).pack(side="left")
-
-        SegmentedControl(
-            toolbar_card.body,
-            options=("Active Loans", "All History", "Returned"),
-            initial="Active Loans",
-            on_change=self._set_filter,
-        ).pack(side="right")
-
-        table_card = RoundedCard(self, parent_bg=COLORS["bg"], padx=18, pady=14)
-        table_card.pack(fill="both", expand=True)
-
-        columns = (
-            "issue_id",
-            "book_code",
-            "book_title",
-            "author",
-            "issue_date",
-            "due_date",
-            "return_date",
-            "overdue_days",
-            "fine",
-            "status",
-        )
-        table_wrap = tk.Frame(table_card.body, bg=COLORS["card"])
-        table_wrap.pack(fill="both", expand=True)
-
-        self.tree = ttk.Treeview(table_wrap, columns=columns, show="headings", selectmode="browse")
-        y_scroll = ttk.Scrollbar(table_wrap, orient="vertical", command=self.tree.yview)
-        self.tree.configure(yscrollcommand=y_scroll.set)
-        self.tree.pack(side="left", fill="both", expand=True)
-        y_scroll.pack(side="right", fill="y")
-
-        col_defs = {
-            "issue_id": ("Issue #", 65, "center"),
-            "book_code": ("Book ID", 85, "center"),
-            "book_title": ("Book Title", 240, "w"),
-            "author": ("Author", 160, "w"),
-            "issue_date": ("Issue Date", 95, "center"),
-            "due_date": ("Due Date", 95, "center"),
-            "return_date": ("Return Date", 95, "center"),
-            "overdue_days": ("Overdue Days", 95, "center"),
-            "fine": ("Fine (₹)", 80, "center"),
-            "status": ("Status", 100, "center"),
-        }
-        col_labels = {}
-        for col, (label, width, anchor) in col_defs.items():
-            self.tree.heading(col, text=label)
-            self.tree.column(col, width=width, anchor=anchor, minwidth=60)
-            col_labels[col] = label
-
-        enable_treeview_sorting(
-            self.tree,
-            col_labels,
-            numeric_cols=("issue_id", "overdue_days", "fine"),
-        )
-
-        self.tree.tag_configure("issued", background="#FFFFFF", foreground=COLORS["text"])
-        self.tree.tag_configure("overdue", background="#FEF2F2", foreground=COLORS["danger"])
-        self.tree.tag_configure("returned", background=COLORS["row_alt"], foreground=COLORS["success"])
-
-        self.summary_label = tk.Label(
-            table_card.body,
-            text="",
-            font=("Segoe UI", 9),
-            fg=COLORS["muted"],
-            bg=COLORS["card"],
-            anchor="w",
-        )
-        self.summary_label.pack(fill="x", pady=(10, 0))
-
-    def _set_filter(self, mode: str) -> None:
-        self.filter_var.set(mode)
-        self.refresh_data()
-
-    def refresh_data(self) -> None:
-        for iid in self.tree.get_children():
-            self.tree.delete(iid)
-
-        mode = self.filter_var.get()
-        records = self.db.get_student_issue_records(
-            self.student_user["id"],
-            active_only=(mode == "Active Loans"),
-        )
-        if mode == "Returned":
-            records = [r for r in records if r["status"] == "Returned"]
-
-        for rec in records:
-            if rec["is_overdue"]:
-                tag = "overdue"
-            elif rec["status"] == "Returned":
-                tag = "returned"
-            else:
-                tag = "issued"
-
-            self.tree.insert(
-                "",
-                "end",
-                values=(
-                    f"#{rec['issue_id']}",
-                    rec["book_code"],
-                    rec["book_title"],
-                    rec["book_author"],
-                    rec["issue_date"],
-                    rec["due_date"],
-                    rec["return_date"] or "—",
-                    rec["overdue_days"],
-                    f"₹{rec['current_fine']}",
-                    _format_status_badge(rec["display_status"]),
-                ),
-                tags=(tag,),
-            )
-
-        stats = self.db.get_student_stats(self.student_user["id"])
-        self.summary_label.config(
-            text=(
-                f"Active Loans: {stats['borrowed_count']}/{MAX_ACTIVE_BOOKS}  •  "
-                f"Overdue Books: {stats['overdue_count']}  •  "
-                f"Current Pending Fine: ₹{stats['pending_fines']}  •  "
-                f"Fine Rule: ₹{FINE_PER_OVERDUE_DAY}/overdue day (max ₹{MAX_FINE_PER_BOOK}/book)"
-            )
-        )
+    return render_template(
+        "my_books.html",
+        active_nav="my_books",
+        records=records,
+        view_mode=view_mode,
+        stats=stats,
+        max_active_books=MAX_ACTIVE_BOOKS,
+        loan_days=LOAN_DURATION_DAYS,
+        fine_per_day=FINE_PER_OVERDUE_DAY,
+        max_fine=MAX_FINE_PER_BOOK,
+    )

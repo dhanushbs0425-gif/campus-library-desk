@@ -1,0 +1,130 @@
+{% extends "base.html" %}
+{% block title %}Registered Students – Campus Library Desk{% endblock %}
+{% block page_title %}Registered Students{% endblock %}
+{% block page_subtitle %}Monitor student borrowing quotas, overdue flags, and register new accounts{% endblock %}
+
+{% block topbar_cta %}
+  <button type="button" class="btn btn-primary btn-sm" onclick="openModal('addStudentModal')">+ Register Student</button>
+{% endblock %}
+
+{% block content %}
+  <section class="card">
+    <form method="GET" action="{{ url_for('dashboard.students_directory') }}" class="toolbar">
+      <div class="toolbar-left">
+        <div class="search-box">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="8"></circle><line x1="21" y1="21" x2="16.65" y2="16.65"></line></svg>
+          <input
+            id="liveTableSearch"
+            type="text"
+            name="q"
+            class="form-control"
+            placeholder="Search by name, username, department... (Ctrl+F)"
+            value="{{ query }}"
+          />
+        </div>
+        <button type="submit" class="btn btn-secondary btn-sm">Search</button>
+        {% if query %}
+          <a href="{{ url_for('dashboard.students_directory') }}" class="btn btn-secondary btn-sm">Reset</a>
+        {% endif %}
+      </div>
+      <button type="button" class="btn btn-primary" onclick="openModal('addStudentModal')">+ Register Student</button>
+    </form>
+  </section>
+
+  <section class="card">
+    {% if students %}
+      <div class="table-wrap">
+        <table class="data-table" data-searchable-table>
+          <thead>
+            <tr>
+              <th class="sortable" data-sort-type="number">ID</th>
+              <th class="sortable">Username</th>
+              <th class="sortable">Student Name</th>
+              <th class="sortable">Department</th>
+              <th class="sortable">Email</th>
+              <th class="sortable" data-sort-type="number">Active Loans</th>
+              <th class="sortable" data-sort-type="number">Overdue</th>
+            </tr>
+          </thead>
+          <tbody>
+            {% for stu in students %}
+              <tr class="{{ 'row-overdue' if stu.overdue_books > 0 else '' }}">
+                <td class="tabular">{{ stu.id }}</td>
+                <td><span class="code-tag">{{ stu.username }}</span></td>
+                <td><strong>{{ stu.full_name }}</strong></td>
+                <td>{{ stu.department }}</td>
+                <td>{{ stu.email or '—' }}</td>
+                <td>
+                  <div class="quota-meter">
+                    <div class="quota-track">
+                      <div
+                        class="quota-fill {{ 'full' if stu.active_books >= max_active_books else '' }}"
+                        style="width: {{ ((stu.active_books / max_active_books) * 100) | round(0) }}%;"
+                      ></div>
+                    </div>
+                    <span class="tabular"><strong>{{ stu.active_books }}/{{ max_active_books }}</strong></span>
+                  </div>
+                </td>
+                <td class="tabular">
+                  {% if stu.overdue_books > 0 %}
+                    <span class="badge badge-danger">{{ stu.overdue_books }} Overdue</span>
+                  {% else %}
+                    <span class="badge badge-success">On Time</span>
+                  {% endif %}
+                </td>
+              </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+      <div class="table-footer">
+        <span>Total registered students: <strong>{{ students | length }}</strong></span>
+        <span>Click any column header to sort</span>
+      </div>
+    {% else %}
+      <div class="empty-state">No registered students matched your search.</div>
+    {% endif %}
+  </section>
+{% endblock %}
+
+{% block modals %}
+  <div class="modal-backdrop" id="addStudentModal">
+    <div class="modal-dialog">
+      <div class="modal-header">
+        <h3>Register Student Account</h3>
+        <button type="button" class="modal-close" onclick="closeModal('addStudentModal')">&times;</button>
+      </div>
+      <form class="modal-body" method="POST" action="{{ url_for('dashboard.add_student') }}">
+        <input type="hidden" name="next" value="{{ url_for('dashboard.students_directory') }}" />
+        <div class="form-group">
+          <label class="form-label">Full Name *</label>
+          <input type="text" name="full_name" class="form-control" required placeholder="e.g. Rohan Kulkarni" />
+        </div>
+        <div class="form-grid-2">
+          <div class="form-group">
+            <label class="form-label">Username *</label>
+            <input type="text" name="username" class="form-control" required minlength="3" placeholder="e.g. rohan" />
+          </div>
+          <div class="form-group">
+            <label class="form-label">Password * (min 6 chars)</label>
+            <input type="password" name="password" class="form-control" required minlength="6" />
+          </div>
+        </div>
+        <div class="form-grid-2">
+          <div class="form-group">
+            <label class="form-label">Department / Course</label>
+            <input type="text" name="department" class="form-control" value="MCA" />
+          </div>
+          <div class="form-group">
+            <label class="form-label">Email Address</label>
+            <input type="email" name="email" class="form-control" placeholder="student@campus.edu" />
+          </div>
+        </div>
+        <div class="modal-footer">
+          <button type="button" class="btn btn-secondary" onclick="closeModal('addStudentModal')">Cancel</button>
+          <button type="submit" class="btn btn-primary">Register Student</button>
+        </div>
+      </form>
+    </div>
+  </div>
+{% endblock %}

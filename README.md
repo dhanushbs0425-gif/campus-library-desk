@@ -1,25 +1,25 @@
 # Campus Library Desk – Smart Library Management System
 
-A pure **Python + Tkinter + SQLite** desktop application for managing campus library operations, book circulation, student accounts, and automated overdue fine calculation — with zero HTML, CSS, JavaScript, or web frameworks.
+A modern **Python + Flask + SQLite** web application running on **localhost** (`http://127.0.0.1:5000`) for managing campus library operations, book circulation, student accounts, and automated overdue fine calculation.
 
 ---
 
 ## Features
 
-- **Modern Desktop UI (Pure Tkinter)**: Dark navy sidebar, light-grey workspace, rounded buttons (`RoundedButton`), interactive clickable KPI cards, in-app toast notifications, sortable tables, and custom confirmation modals.
+- **Modern Localhost Web UI**: Dark navy sidebar, light slate workspace, clickable KPI dashboard cards, live searchable/sortable tables, segmented filter pills, interactive modals, and toast notifications.
 - **Role-Based Authentication (`login.py`)**:
   - Supports **Student** and **Librarian** roles.
-  - Passwords stored in SQLite using PBKDF2-HMAC-SHA256 with unique per-user random salts.
+  - Passwords are stored securely in SQLite using PBKDF2-HMAC-SHA256 with unique per-user random salts.
   - Blocks login after **3 consecutive incorrect attempts**.
 - **Book Catalogue (`books.py`)**:
   - Add, edit, and delete books (Librarian).
-  - Live search by Book ID, Title, Author, or Category, plus segmented availability pills.
+  - Live search by Book ID, Title, Author, or Category, plus availability filtering.
 - **Book Issue & Return Engine (`issue_return.py`)**:
-  - Enforces a maximum of **3 active books per student** with a live Canvas progress meter.
-  - Automatically generates the **Issue Date** and calculates the **Due Date (+7 days)**.
-  - Return confirmation dialog with overdue days and fine calculation (**₹2 per overdue day**, capped at **₹50 per book**) and atomic inventory updates.
+  - Enforces a maximum of **3 active books per student** with a live quota indicator.
+  - Automatically sets the **Issue Date** and **Due Date (+7 days)**.
+  - Automated return workflow calculating **₹2 per overdue day**, capped at **₹50 per book**, and restoring available copies in SQLite.
 - **Role-Specific Dashboards (`dashboard.py`)**:
-  - **Librarian Dashboard**: Total books, available copies, currently issued books, registered students, quick actions, and complete issue/return records.
+  - **Librarian Dashboard**: KPI metrics, quick actions, student registration, and complete issue/return records.
   - **Student Dashboard**: Available books, currently borrowed books, issue/due dates, overdue days, and pending fines.
 
 ---
@@ -28,22 +28,33 @@ A pure **Python + Tkinter + SQLite** desktop application for managing campus lib
 
 ```text
 campus-library-desk/
-├── main.py            # Entry point, DPI scaling, icon, ttk styles, window manager
-├── database.py        # SQLite schema, PBKDF2 hashing, seeding, validated transactions
-├── login.py           # Two-column desktop login UI with 3-attempt lockout
-├── books.py           # Rounded UI components, Book Catalogue view & Add/Edit modal
-├── issue_return.py    # Issue/Return desk, Return modal & Student Borrowings view
-├── dashboard.py       # Sidebar shell, toast notifications, Librarian/Student dashboards
-└── README.md          # Setup instructions
+├── main.py                  # Flask localhost application factory & server runner
+├── database.py              # SQLite schema, password hashing, seeding, transactions
+├── login.py                 # Authentication blueprint & 3-attempt lockout
+├── books.py                 # Book catalogue routes
+├── issue_return.py          # Issue, return & student borrowings routes
+├── dashboard.py             # Librarian & Student dashboard + student directory routes
+├── templates/               # Jinja2 HTML templates
+├── static/
+│   ├── css/style.css        # Modern UI design system
+│   └── js/app.js            # Modals, live search, sorting & quota interactions
+└── README.md                # Setup instructions
 ```
 
 ---
 
-## Setup & Run
+## Setup & Run on Localhost
 
-- **Requirements**: Python 3.9+ (uses Python standard library only — `tkinter`, `sqlite3`, `hashlib`).
-- **Launch**:
-  ```bash
-  cd campus-library-desk
-  python main.py
-  ```
+1. Ensure **Python 3.9+** and **Flask** are installed:
+   ```bash
+   pip install flask
+   ```
+2. Navigate to the project directory and start the localhost server:
+   ```bash
+   cd campus-library-desk
+   python main.py
+   ```
+3. Open your browser and visit:
+   ```text
+   http://127.0.0.1:5000
+   ```
