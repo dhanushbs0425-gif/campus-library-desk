@@ -1,10 +1,10 @@
 """
-dashboard.py - Role-Based Main Workspace & Dashboards (Pure Python + Tkinter).
+dashboard.py - High-Level Role-Based Workspaces & Dashboards.
 
 Provides:
-- Sidebar navigation shell with hover effects, toast notifications, and shortcuts
-- Clickable KPI cards on Librarian & Student dashboards
-- Registered Students Management view + Student registration modal
+- Sidebar navigation shell with crisp vector Canvas icons, toast bar & shortcuts
+- Interactive rounded KPI cards with hover border glow & vector icon badges
+- Librarian & Student Overview dashboards + Registered Students directory
 """
 
 from datetime import date
@@ -16,7 +16,11 @@ from books import (
     BookCatalogueFrame,
     BookFormDialog,
     COLORS,
+    ModernEntry,
+    RoundedCard,
     center_window,
+    draw_rounded_rect,
+    draw_vector_icon,
     enable_treeview_sorting,
     make_button,
 )
@@ -57,14 +61,14 @@ class AddStudentDialog(tk.Toplevel):
         self.dept_var = tk.StringVar(value="MCA")
 
         self._build_ui()
-        center_window(self, 450, 480)
+        center_window(self, 455, 485)
 
     def _build_ui(self) -> None:
         header = tk.Frame(self, bg=COLORS["navy"], padx=24, pady=18)
         header.pack(fill="x")
         tk.Label(
             header,
-            text="🎓  Register Student Account",
+            text="Register Student Account",
             font=("Segoe UI", 13, "bold"),
             fg="#FFFFFF",
             bg=COLORS["navy"],
@@ -134,41 +138,31 @@ class StudentsDirectoryFrame(tk.Frame):
         self.refresh_data()
 
     def _build_ui(self) -> None:
-        toolbar = tk.Frame(
-            self,
-            bg=COLORS["card"],
-            highlightbackground=COLORS["border"],
-            highlightthickness=1,
-            padx=18,
-            pady=14,
+        toolbar_card = RoundedCard(self, parent_bg=COLORS["bg"], padx=18, pady=14)
+        toolbar_card.pack(fill="x", pady=(0, 12))
+
+        self.search_box = ModernEntry(
+            toolbar_card.body,
+            textvariable=self.search_var,
+            placeholder="Search by name, username, department... (Ctrl+F)",
+            icon="search",
+            width=34,
+            on_change=self.refresh_data,
         )
-        toolbar.pack(fill="x", pady=(0, 14))
+        self.search_box.pack(side="left", padx=(0, 10))
 
-        tk.Label(
-            toolbar, text="🔍 Search Student:", font=("Segoe UI", 10, "bold"), fg=COLORS["text"], bg=COLORS["card"]
-        ).pack(side="left", padx=(0, 8))
-
-        self.search_entry = ttk.Entry(toolbar, textvariable=self.search_var, font=("Segoe UI", 10), width=30)
-        self.search_entry.pack(side="left", padx=(0, 8))
-        self.search_entry.bind("<KeyRelease>", lambda _: self.refresh_data())
-
-        make_button(toolbar, "Reset", self._clear, variant="secondary", padx=10, pady=5).pack(side="left")
+        make_button(toolbar_card.body, "Reset", self._clear, variant="secondary", padx=10, pady=5).pack(
+            side="left"
+        )
         make_button(
-            toolbar, "+ Register Student", self._open_add_student, variant="primary", padx=14, pady=6
+            toolbar_card.body, "+ Register Student", self._open_add_student, variant="primary", padx=14, pady=6
         ).pack(side="right")
 
-        table_card = tk.Frame(
-            self,
-            bg=COLORS["card"],
-            highlightbackground=COLORS["border"],
-            highlightthickness=1,
-            padx=18,
-            pady=14,
-        )
+        table_card = RoundedCard(self, parent_bg=COLORS["bg"], padx=18, pady=14)
         table_card.pack(fill="both", expand=True)
 
         columns = ("id", "username", "full_name", "department", "email", "active_books", "overdue_books")
-        wrap = tk.Frame(table_card, bg=COLORS["card"])
+        wrap = tk.Frame(table_card.body, bg=COLORS["card"])
         wrap.pack(fill="both", expand=True)
 
         self.tree = ttk.Treeview(wrap, columns=columns, show="headings", selectmode="browse")
@@ -203,16 +197,16 @@ class StudentsDirectoryFrame(tk.Frame):
         self.tree.tag_configure("overdue", background="#FEF2F2", foreground=COLORS["danger"])
 
         self.summary_label = tk.Label(
-            table_card, text="", font=("Segoe UI", 9), fg=COLORS["muted"], bg=COLORS["card"], anchor="w"
+            table_card.body, text="", font=("Segoe UI", 9), fg=COLORS["muted"], bg=COLORS["card"], anchor="w"
         )
         self.summary_label.pack(fill="x", pady=(10, 0))
 
     def focus_search(self) -> None:
-        self.search_entry.focus_set()
-        self.search_entry.select_range(0, tk.END)
+        self.search_box.entry.focus_set()
+        self.search_box.entry.select_range(0, tk.END)
 
     def _clear(self) -> None:
-        self.search_var.set("")
+        self.search_box.clear()
         self.refresh_data()
 
     def _open_add_student(self) -> None:
@@ -226,7 +220,7 @@ class StudentsDirectoryFrame(tk.Frame):
     def refresh_data(self) -> None:
         for iid in self.tree.get_children():
             self.tree.delete(iid)
-        students = self.db.get_all_students(self.search_var.get())
+        students = self.db.get_all_students(self.search_box.get_value())
         for idx, stu in enumerate(students):
             tag = "overdue" if stu["overdue_books"] > 0 else ("even" if idx % 2 == 0 else "odd")
             self.tree.insert(
@@ -265,7 +259,7 @@ class DashboardAppFrame(tk.Frame):
         self.is_librarian = user["role"] == "Librarian"
 
         self.active_tab_key = "overview"
-        self.nav_buttons: Dict[str, Dict[str, Any]] = {}
+        self.nav_items_widgets: Dict[str, Dict[str, Any]] = {}
         self.views: Dict[str, tk.Frame] = {}
         self._toast_after_id: Optional[str] = None
 
@@ -285,24 +279,23 @@ class DashboardAppFrame(tk.Frame):
 
     def _build_shell(self) -> None:
         self.grid_rowconfigure(0, weight=1)
-        self.grid_columnconfigure(0, weight=0, minsize=255)
+        self.grid_columnconfigure(0, weight=0, minsize=258)
         self.grid_columnconfigure(1, weight=1)
 
         # --------------------------------------------------------------
         # Dark Navy Sidebar
         # --------------------------------------------------------------
-        sidebar = tk.Frame(self, bg=COLORS["navy"], width=255)
+        sidebar = tk.Frame(self, bg=COLORS["navy"], width=258)
         sidebar.grid(row=0, column=0, sticky="nsew")
         sidebar.grid_propagate(False)
 
         brand_frame = tk.Frame(sidebar, bg=COLORS["navy"], padx=20, pady=20)
         brand_frame.pack(fill="x")
 
-        emblem = tk.Canvas(brand_frame, width=38, height=38, bg=COLORS["navy"], highlightthickness=0)
-        emblem.pack(side="left", padx=(0, 10))
-        emblem.create_oval(2, 2, 36, 36, fill="#2563EB", outline="#60A5FA", width=1)
-        emblem.create_polygon(10, 13, 19, 15, 19, 26, 10, 24, fill="#FFFFFF", outline="")
-        emblem.create_polygon(28, 13, 19, 15, 19, 26, 28, 24, fill="#DBEAFE", outline="")
+        emblem = tk.Canvas(brand_frame, width=40, height=40, bg=COLORS["navy"], highlightthickness=0)
+        emblem.pack(side="left", padx=(0, 11))
+        draw_rounded_rect(emblem, 1, 1, 39, 39, radius=11, fill="#2563EB", outline="#60A5FA", width=1)
+        draw_vector_icon(emblem, "book", "#FFFFFF", size=20, offset_x=10, offset_y=10)
 
         brand_text = tk.Frame(brand_frame, bg=COLORS["navy"])
         brand_text.pack(side="left")
@@ -323,24 +316,26 @@ class DashboardAppFrame(tk.Frame):
             anchor="w",
         ).pack(anchor="w")
 
-        profile_card = tk.Frame(
+        profile_card = RoundedCard(
             sidebar,
-            bg=COLORS["navy_light"],
-            highlightbackground=COLORS["navy_border"],
-            highlightthickness=1,
-            padx=14,
-            pady=12,
+            parent_bg=COLORS["navy"],
+            card_bg=COLORS["navy_light"],
+            border_color=COLORS["navy_border"],
+            radius=12,
+            padx=12,
+            pady=10,
+            shadow=False,
         )
-        profile_card.pack(fill="x", padx=16, pady=(0, 18))
+        profile_card.pack(fill="x", padx=16, pady=(0, 20))
 
         initials = "".join(part[0].upper() for part in self.user["full_name"].split()[:2]) or "U"
-        avatar = tk.Canvas(profile_card, width=38, height=38, bg=COLORS["navy_light"], highlightthickness=0)
+        avatar = tk.Canvas(profile_card.body, width=38, height=38, bg=COLORS["navy_light"], highlightthickness=0)
         avatar.pack(side="left", padx=(0, 10))
         avatar_fill = "#059669" if self.is_librarian else "#2563EB"
         avatar.create_oval(2, 2, 36, 36, fill=avatar_fill, outline="")
         avatar.create_text(19, 19, text=initials, fill="#FFFFFF", font=("Segoe UI", 11, "bold"))
 
-        p_info = tk.Frame(profile_card, bg=COLORS["navy_light"])
+        p_info = tk.Frame(profile_card.body, bg=COLORS["navy_light"])
         p_info.pack(side="left", fill="x", expand=True)
         tk.Label(
             p_info,
@@ -352,9 +347,9 @@ class DashboardAppFrame(tk.Frame):
         ).pack(anchor="w")
         tk.Label(
             p_info,
-            text=self.user["role"].upper(),
+            text=f"●  {self.user['role'].upper()}",
             font=("Segoe UI", 8, "bold"),
-            fg="#93C5FD" if not self.is_librarian else "#6EE7B7",
+            fg="#6EE7B7" if self.is_librarian else "#93C5FD",
             bg=COLORS["navy_light"],
             anchor="w",
         ).pack(anchor="w")
@@ -366,59 +361,58 @@ class DashboardAppFrame(tk.Frame):
             fg="#64748B",
             bg=COLORS["navy"],
             anchor="w",
-        ).pack(fill="x", padx=20, pady=(0, 8))
+        ).pack(fill="x", padx=22, pady=(0, 8))
 
         if self.is_librarian:
             nav_items = [
-                ("overview", "📊", "Dashboard Overview"),
-                ("catalogue", "📚", "Book Catalogue"),
-                ("issue_return", "🔄", "Issue & Return"),
-                ("students", "🎓", "Registered Students"),
+                ("overview", "dashboard", "Dashboard Overview"),
+                ("catalogue", "book", "Book Catalogue"),
+                ("issue_return", "swap", "Issue & Return"),
+                ("students", "users", "Registered Students"),
             ]
         else:
             nav_items = [
-                ("overview", "📊", "My Dashboard"),
-                ("catalogue", "📚", "Available Books"),
-                ("borrowed", "📖", "My Borrowed Books"),
+                ("overview", "dashboard", "My Dashboard"),
+                ("catalogue", "book", "Available Books"),
+                ("borrowed", "clock", "My Borrowed Books"),
             ]
 
-        for key, icon, label in nav_items:
-            row_wrap = tk.Frame(sidebar, bg=COLORS["navy"])
-            row_wrap.pack(fill="x", padx=12, pady=3)
+        for key, icon_kind, label in nav_items:
+            row_f = tk.Frame(sidebar, bg=COLORS["navy"], cursor="hand2", padx=12, pady=8)
+            row_f.pack(fill="x", padx=14, pady=2)
 
-            accent = tk.Frame(row_wrap, bg=COLORS["navy"], width=4)
-            accent.pack(side="left", fill="y")
+            accent = tk.Frame(row_f, bg=COLORS["navy"], width=4, height=22)
+            accent.pack(side="left", padx=(0, 10))
 
-            btn = tk.Button(
-                row_wrap,
-                text=f"  {icon}   {label}",
+            ic = tk.Canvas(row_f, width=20, height=20, bg=COLORS["navy"], highlightthickness=0)
+            ic.pack(side="left", padx=(0, 10))
+            draw_vector_icon(ic, icon_kind, "#94A3B8", size=17, offset_x=1, offset_y=1)
+
+            lbl = tk.Label(
+                row_f,
+                text=label,
                 font=("Segoe UI", 10, "bold"),
                 fg="#CBD5E1",
                 bg=COLORS["navy"],
-                activebackground=COLORS["navy_light"],
-                activeforeground="#FFFFFF",
-                relief="flat",
-                bd=0,
-                padx=12,
-                pady=10,
                 anchor="w",
-                cursor="hand2",
-                command=lambda k=key: self._switch_view(k),
             )
-            btn.pack(side="left", fill="x", expand=True)
-            btn.bind(
-                "<Enter>",
-                lambda _, k=key, b=btn: b.config(bg=COLORS["navy_light"], fg="#FFFFFF")
-                if self.active_tab_key != k
-                else None,
-            )
-            btn.bind(
-                "<Leave>",
-                lambda _, k=key, b=btn: b.config(bg=COLORS["navy"], fg="#CBD5E1")
-                if self.active_tab_key != k
-                else None,
-            )
-            self.nav_buttons[key] = {"btn": btn, "accent": accent}
+            lbl.pack(side="left", fill="x", expand=True)
+
+            def _bind_nav(w: tk.Widget, k: str = key) -> None:
+                w.bind("<Button-1>", lambda _: self._switch_view(k))
+                w.bind("<Enter>", lambda _: self._hover_nav(k, True))
+                w.bind("<Leave>", lambda _: self._hover_nav(k, False))
+
+            for widget in (row_f, accent, ic, lbl):
+                _bind_nav(widget)
+
+            self.nav_items_widgets[key] = {
+                "row": row_f,
+                "accent": accent,
+                "icon": ic,
+                "icon_kind": icon_kind,
+                "label": lbl,
+            }
 
         bottom_box = tk.Frame(sidebar, bg=COLORS["navy"], padx=16, pady=18)
         bottom_box.pack(side="bottom", fill="x")
@@ -434,7 +428,7 @@ class DashboardAppFrame(tk.Frame):
 
         logout_btn = tk.Button(
             bottom_box,
-            text="🚪   Sign Out",
+            text="Sign Out",
             font=("Segoe UI", 10, "bold"),
             fg="#FCA5A5",
             bg=COLORS["navy_light"],
@@ -494,7 +488,17 @@ class DashboardAppFrame(tk.Frame):
 
         tk.Label(
             right_header,
-            text=f"📅  {date.today().strftime('%d %b %Y')}",
+            text="●  SQLite Ready",
+            font=("Segoe UI", 8, "bold"),
+            fg=COLORS["success"],
+            bg=COLORS["success_bg"],
+            padx=10,
+            pady=6,
+        ).pack(side="left", padx=(0, 8))
+
+        tk.Label(
+            right_header,
+            text=date.today().strftime("%d %b %Y"),
             font=("Segoe UI", 9, "bold"),
             fg=COLORS["secondary"],
             bg=COLORS["bg"],
@@ -511,7 +515,7 @@ class DashboardAppFrame(tk.Frame):
             pady=6,
         ).pack(side="left")
 
-        # In-app Toast Notification Banner (hidden until triggered)
+        # In-app Toast Notification Banner
         self.toast_frame = tk.Frame(main_col, bg="#065F46", padx=20, pady=10)
         self.toast_label = tk.Label(
             self.toast_frame,
@@ -543,8 +547,18 @@ class DashboardAppFrame(tk.Frame):
 
         self._init_views()
 
+    def _hover_nav(self, key: str, entering: bool) -> None:
+        if key == self.active_tab_key:
+            return
+        parts = self.nav_items_widgets[key]
+        bg = COLORS["navy_light"] if entering else COLORS["navy"]
+        fg = "#FFFFFF" if entering else "#CBD5E1"
+        parts["row"].config(bg=bg)
+        parts["accent"].config(bg=bg)
+        parts["icon"].config(bg=bg)
+        parts["label"].config(bg=bg, fg=fg)
+
     def show_toast(self, message: str) -> None:
-        """Display a non-blocking in-app success toast banner."""
         if not message:
             return
         if self._toast_after_id is not None:
@@ -609,18 +623,24 @@ class DashboardAppFrame(tk.Frame):
             return
         self.active_tab_key = key
 
-        for nav_key, parts in self.nav_buttons.items():
-            if nav_key == key:
-                parts["btn"].config(bg=COLORS["navy_light"], fg="#FFFFFF")
-                parts["accent"].config(bg="#3B82F6")
-            else:
-                parts["btn"].config(bg=COLORS["navy"], fg="#CBD5E1")
-                parts["accent"].config(bg=COLORS["navy"])
+        for nav_key, parts in self.nav_items_widgets.items():
+            is_active = nav_key == key
+            bg = COLORS["navy_hover"] if is_active else COLORS["navy"]
+            fg = "#FFFFFF" if is_active else "#CBD5E1"
+            icon_color = "#60A5FA" if is_active else "#94A3B8"
+            accent_color = "#3B82F6" if is_active else COLORS["navy"]
+
+            parts["row"].config(bg=bg)
+            parts["accent"].config(bg=accent_color)
+            parts["icon"].config(bg=bg)
+            parts["icon"].delete("all")
+            draw_vector_icon(parts["icon"], parts["icon_kind"], icon_color, size=17, offset_x=1, offset_y=1)
+            parts["label"].config(bg=bg, fg=fg)
 
         meta = {
             "overview": (
                 "Librarian Dashboard" if self.is_librarian else "Student Dashboard",
-                "Real-time library metrics, active circulation, and alerts"
+                "Real-time library metrics, active circulation, and overdue monitoring"
                 if self.is_librarian
                 else f"Welcome back, {self.user['full_name']} ({self.user['department']})",
             ),
@@ -674,48 +694,52 @@ def _create_kpi_card(
     parent: tk.Misc,
     column: int,
     accent_color: str,
-    icon: str,
+    soft_bg: str,
+    icon_kind: str,
     title: str,
     on_click: Optional[Callable[[], None]] = None,
 ) -> Dict[str, tk.Label]:
-    card = tk.Frame(
+    card = RoundedCard(
         parent,
-        bg=COLORS["card"],
-        highlightbackground=COLORS["border"],
-        highlightthickness=1,
-        cursor="hand2" if on_click else "arrow",
+        parent_bg=COLORS["bg"],
+        card_bg=COLORS["card"],
+        border_color=COLORS["border"],
+        radius=14,
+        padx=18,
+        pady=14,
+        accent_color=accent_color,
+        shadow=True,
     )
     card.grid(row=0, column=column, sticky="nsew", padx=(0 if column == 0 else 12, 0))
+    if on_click:
+        card.config(cursor="hand2")
 
-    tk.Frame(card, bg=accent_color, height=4).pack(fill="x")
-
-    inner = tk.Frame(card, bg=COLORS["card"], padx=18, pady=16)
-    inner.pack(fill="both", expand=True)
-
-    top_row = tk.Frame(inner, bg=COLORS["card"])
+    top_row = tk.Frame(card.body, bg=COLORS["card"])
     top_row.pack(fill="x")
     tk.Label(
-        top_row, text=title, font=("Segoe UI", 10, "bold"), fg=COLORS["muted"], bg=COLORS["card"]
+        top_row, text=title.upper(), font=("Segoe UI", 8, "bold"), fg=COLORS["muted"], bg=COLORS["card"]
     ).pack(side="left")
-    tk.Label(
-        top_row, text=icon, font=("Segoe UI Emoji", 14), fg=accent_color, bg=COLORS["card"]
-    ).pack(side="right")
+
+    ic = tk.Canvas(top_row, width=32, height=32, bg=COLORS["card"], highlightthickness=0)
+    ic.pack(side="right")
+    draw_rounded_rect(ic, 1, 1, 31, 31, radius=9, fill=soft_bg, outline="")
+    draw_vector_icon(ic, icon_kind, accent_color, size=17, offset_x=7, offset_y=7)
 
     value_lbl = tk.Label(
-        inner, text="0", font=("Segoe UI", 24, "bold"), fg=COLORS["text"], bg=COLORS["card"], anchor="w"
+        card.body, text="0", font=("Segoe UI", 24, "bold"), fg=COLORS["text"], bg=COLORS["card"], anchor="w"
     )
-    value_lbl.pack(fill="x", pady=(8, 4))
+    value_lbl.pack(fill="x", pady=(6, 4))
 
     sub_lbl = tk.Label(
-        inner, text="", font=("Segoe UI", 9), fg=COLORS["muted"], bg=COLORS["card"], anchor="w"
+        card.body, text="", font=("Segoe UI", 9), fg=COLORS["muted"], bg=COLORS["card"], anchor="w"
     )
     sub_lbl.pack(fill="x")
 
     if on_click is not None:
         def _bind_recursive(widget: tk.Widget) -> None:
             widget.bind("<Button-1>", lambda _: on_click())
-            widget.bind("<Enter>", lambda _: card.config(highlightbackground=accent_color))
-            widget.bind("<Leave>", lambda _: card.config(highlightbackground=COLORS["border"]))
+            widget.bind("<Enter>", lambda _: card.set_border(accent_color, width=2))
+            widget.bind("<Leave>", lambda _: card.set_border(COLORS["border"], width=1))
             for child in widget.winfo_children():
                 _bind_recursive(child)
 
@@ -725,7 +749,7 @@ def _create_kpi_card(
 
 
 class LibrarianOverviewFrame(tk.Frame):
-    """Librarian home dashboard with 4 interactive KPI cards, quick actions, and recent records."""
+    """Librarian home dashboard with 4 rounded KPI cards, quick actions, and recent records."""
 
     def __init__(
         self,
@@ -745,70 +769,60 @@ class LibrarianOverviewFrame(tk.Frame):
 
     def _build_ui(self) -> None:
         kpi_row = tk.Frame(self, bg=COLORS["bg"])
-        kpi_row.pack(fill="x", pady=(0, 16))
+        kpi_row.pack(fill="x", pady=(0, 14))
         for col in range(4):
             kpi_row.grid_columnconfigure(col, weight=1, uniform="kpi")
 
         self.kpis["books"] = _create_kpi_card(
-            kpi_row, 0, "#2563EB", "📚", "Total Books", on_click=lambda: self.on_navigate("catalogue")
+            kpi_row, 0, COLORS["primary"], COLORS["primary_soft"], "book", "Total Books",
+            on_click=lambda: self.on_navigate("catalogue"),
         )
         self.kpis["available"] = _create_kpi_card(
-            kpi_row, 1, "#059669", "✅", "Available Copies", on_click=lambda: self.on_navigate("catalogue")
+            kpi_row, 1, COLORS["success"], COLORS["success_bg"], "check", "Available Copies",
+            on_click=lambda: self.on_navigate("catalogue"),
         )
         self.kpis["issued"] = _create_kpi_card(
-            kpi_row, 2, "#D97706", "🔄", "Currently Issued", on_click=lambda: self.on_navigate("issue_return")
+            kpi_row, 2, COLORS["warning"], COLORS["warning_bg"], "swap", "Currently Issued",
+            on_click=lambda: self.on_navigate("issue_return"),
         )
         self.kpis["students"] = _create_kpi_card(
-            kpi_row, 3, "#7C3AED", "🎓", "Registered Students", on_click=lambda: self.on_navigate("students")
+            kpi_row, 3, COLORS["purple"], COLORS["purple_bg"], "users", "Registered Students",
+            on_click=lambda: self.on_navigate("students"),
         )
 
-        actions_card = tk.Frame(
-            self,
-            bg=COLORS["card"],
-            highlightbackground=COLORS["border"],
-            highlightthickness=1,
-            padx=20,
-            pady=14,
-        )
-        actions_card.pack(fill="x", pady=(0, 16))
+        actions_card = RoundedCard(self, parent_bg=COLORS["bg"], padx=20, pady=13)
+        actions_card.pack(fill="x", pady=(0, 14))
 
         tk.Label(
-            actions_card,
+            actions_card.body,
             text="Quick Actions",
             font=("Segoe UI", 11, "bold"),
             fg=COLORS["text"],
             bg=COLORS["card"],
         ).pack(side="left", padx=(0, 20))
 
-        make_button(actions_card, "+ Add Book", self._quick_add_book, variant="primary").pack(
+        make_button(actions_card.body, "+ Add Book", self._quick_add_book, variant="primary").pack(
             side="left", padx=(0, 10)
         )
         make_button(
-            actions_card, "📖 Issue / Return Book", lambda: self.on_navigate("issue_return"), variant="success"
+            actions_card.body, "Issue / Return Book", lambda: self.on_navigate("issue_return"), variant="success"
         ).pack(side="left", padx=(0, 10))
         make_button(
-            actions_card, "🎓 Register Student", self._quick_add_student, variant="secondary"
+            actions_card.body, "+ Register Student", self._quick_add_student, variant="secondary"
         ).pack(side="left", padx=(0, 10))
         make_button(
-            actions_card, "🔍 Browse Catalogue", lambda: self.on_navigate("catalogue"), variant="secondary"
+            actions_card.body, "Browse Catalogue", lambda: self.on_navigate("catalogue"), variant="secondary"
         ).pack(side="left")
 
-        recent_card = tk.Frame(
-            self,
-            bg=COLORS["card"],
-            highlightbackground=COLORS["border"],
-            highlightthickness=1,
-            padx=18,
-            pady=14,
-        )
+        recent_card = RoundedCard(self, parent_bg=COLORS["bg"], padx=18, pady=14)
         recent_card.pack(fill="both", expand=True)
 
-        top_row = tk.Frame(recent_card, bg=COLORS["card"])
+        top_row = tk.Frame(recent_card.body, bg=COLORS["card"])
         top_row.pack(fill="x", pady=(0, 10))
 
         tk.Label(
             top_row,
-            text="📋  Complete Issue & Return Records (Recent)",
+            text="Complete Issue & Return Records (Recent)",
             font=("Segoe UI", 11, "bold"),
             fg=COLORS["text"],
             bg=COLORS["card"],
@@ -816,14 +830,14 @@ class LibrarianOverviewFrame(tk.Frame):
 
         make_button(
             top_row,
-            "Open Full Issue & Return Desk →",
+            "Open Issue & Return Desk →",
             lambda: self.on_navigate("issue_return"),
             variant="secondary",
-            padx=10,
+            padx=12,
             pady=4,
         ).pack(side="right")
 
-        wrap = tk.Frame(recent_card, bg=COLORS["card"])
+        wrap = tk.Frame(recent_card.body, bg=COLORS["card"])
         wrap.pack(fill="both", expand=True)
 
         cols = ("issue_id", "book_code", "book_title", "student", "issue_date", "due_date", "fine", "status")
@@ -922,37 +936,34 @@ class StudentOverviewFrame(tk.Frame):
 
     def _build_ui(self) -> None:
         kpi_row = tk.Frame(self, bg=COLORS["bg"])
-        kpi_row.pack(fill="x", pady=(0, 16))
+        kpi_row.pack(fill="x", pady=(0, 14))
         for col in range(4):
             kpi_row.grid_columnconfigure(col, weight=1, uniform="stu_kpi")
 
         self.kpis["available"] = _create_kpi_card(
-            kpi_row, 0, "#059669", "📚", "Available Books", on_click=lambda: self.on_navigate("catalogue")
+            kpi_row, 0, COLORS["success"], COLORS["success_bg"], "book", "Available Books",
+            on_click=lambda: self.on_navigate("catalogue"),
         )
         self.kpis["borrowed"] = _create_kpi_card(
-            kpi_row, 1, "#2563EB", "📖", "Currently Borrowed", on_click=lambda: self.on_navigate("borrowed")
+            kpi_row, 1, COLORS["primary"], COLORS["primary_soft"], "check", "Currently Borrowed",
+            on_click=lambda: self.on_navigate("borrowed"),
         )
         self.kpis["overdue"] = _create_kpi_card(
-            kpi_row, 2, "#D97706", "⏰", "Overdue Books", on_click=lambda: self.on_navigate("borrowed")
+            kpi_row, 2, COLORS["warning"], COLORS["warning_bg"], "clock", "Overdue Books",
+            on_click=lambda: self.on_navigate("borrowed"),
         )
         self.kpis["fines"] = _create_kpi_card(
-            kpi_row, 3, "#DC2626", "💰", "Pending Fines", on_click=lambda: self.on_navigate("borrowed")
+            kpi_row, 3, COLORS["danger"], COLORS["danger_bg"], "alert", "Pending Fines",
+            on_click=lambda: self.on_navigate("borrowed"),
         )
 
-        info_card = tk.Frame(
-            self,
-            bg=COLORS["card"],
-            highlightbackground=COLORS["border"],
-            highlightthickness=1,
-            padx=20,
-            pady=14,
-        )
-        info_card.pack(fill="x", pady=(0, 16))
+        info_card = RoundedCard(self, parent_bg=COLORS["bg"], padx=20, pady=13)
+        info_card.pack(fill="x", pady=(0, 14))
 
         tk.Label(
-            info_card,
+            info_card.body,
             text=(
-                f"📌  Borrowing Rules: Max {MAX_ACTIVE_BOOKS} books at a time  •  "
+                f"Borrowing Rules: Max {MAX_ACTIVE_BOOKS} books at a time  •  "
                 f"{LOAN_DURATION_DAYS}-day loan duration  •  "
                 f"₹{FINE_PER_OVERDUE_DAY}/day overdue fine (max ₹{MAX_FINE_PER_BOOK}/book)"
             ),
@@ -962,24 +973,17 @@ class StudentOverviewFrame(tk.Frame):
         ).pack(side="left")
 
         make_button(
-            info_card, "Browse Available Books →", lambda: self.on_navigate("catalogue"), variant="primary"
+            info_card.body, "Browse Available Books →", lambda: self.on_navigate("catalogue"), variant="primary"
         ).pack(side="right")
 
-        borrowed_card = tk.Frame(
-            self,
-            bg=COLORS["card"],
-            highlightbackground=COLORS["border"],
-            highlightthickness=1,
-            padx=18,
-            pady=14,
-        )
+        borrowed_card = RoundedCard(self, parent_bg=COLORS["bg"], padx=18, pady=14)
         borrowed_card.pack(fill="both", expand=True)
 
-        head = tk.Frame(borrowed_card, bg=COLORS["card"])
+        head = tk.Frame(borrowed_card.body, bg=COLORS["card"])
         head.pack(fill="x", pady=(0, 10))
         tk.Label(
             head,
-            text="📖  My Currently Borrowed Books",
+            text="My Currently Borrowed Books",
             font=("Segoe UI", 11, "bold"),
             fg=COLORS["text"],
             bg=COLORS["card"],
@@ -990,11 +994,11 @@ class StudentOverviewFrame(tk.Frame):
             "View Full History →",
             lambda: self.on_navigate("borrowed"),
             variant="secondary",
-            padx=10,
+            padx=12,
             pady=4,
         ).pack(side="right")
 
-        wrap = tk.Frame(borrowed_card, bg=COLORS["card"])
+        wrap = tk.Frame(borrowed_card.body, bg=COLORS["card"])
         wrap.pack(fill="both", expand=True)
 
         cols = ("issue_id", "book_code", "title", "author", "issue_date", "due_date", "overdue", "fine", "status")

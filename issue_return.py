@@ -1,12 +1,10 @@
 """
-issue_return.py - Book Issue, Return & Fine Management UI (Pure Python + Tkinter).
+issue_return.py - High-Level Issue, Return & Student Borrowings UI.
 
 Provides:
-- IssueReturnFrame for Librarians: issue books (7-day due date, max 3 active) with
-  visual student quota progress meter, segmented status pills, sortable records,
-  and a custom ReturnConfirmDialog calculating ₹2/overdue day (max ₹50).
-- StudentBorrowingsFrame for Students: view borrowed books, issue/due dates,
-  overdue days, and fine breakdown.
+- IssueReturnFrame for Librarians: rounded cards, live student quota progress
+  meter, segmented status pills, sortable records, and custom ReturnConfirmDialog
+- StudentBorrowingsFrame for Students: borrowed books, due dates, overdue & fines
 """
 
 from datetime import date, timedelta
@@ -16,6 +14,9 @@ from typing import Any, Callable, Dict, List, Optional
 
 from books import (
     COLORS,
+    ModernEntry,
+    RoundedCard,
+    SegmentedControl,
     center_window,
     draw_rounded_rect,
     enable_treeview_sorting,
@@ -60,7 +61,7 @@ class ReturnConfirmDialog(tk.Toplevel):
         self.grab_set()
 
         self._build_ui()
-        center_window(self, 460, 410)
+        center_window(self, 470, 420)
 
     def _build_ui(self) -> None:
         today_str = date.today().isoformat()
@@ -70,7 +71,7 @@ class ReturnConfirmDialog(tk.Toplevel):
         header.pack(fill="x")
         tk.Label(
             header,
-            text="✔  Confirm Book Return",
+            text="Confirm Book Return",
             font=("Segoe UI", 13, "bold"),
             fg="#FFFFFF",
             bg=COLORS["navy"],
@@ -152,28 +153,20 @@ class IssueReturnFrame(tk.Frame):
         self._student_map: Dict[str, Dict[str, Any]] = {}
         self._book_map: Dict[str, Dict[str, Any]] = {}
         self._row_record_map: Dict[str, Dict[str, Any]] = {}
-        self._filter_pills: Dict[str, tk.Button] = {}
 
         self._build_ui()
         self.refresh_data()
 
     def _build_ui(self) -> None:
-        issue_card = tk.Frame(
-            self,
-            bg=COLORS["card"],
-            highlightbackground=COLORS["border"],
-            highlightthickness=1,
-            padx=20,
-            pady=16,
-        )
-        issue_card.pack(fill="x", pady=(0, 14))
+        issue_card = RoundedCard(self, parent_bg=COLORS["bg"], padx=20, pady=16)
+        issue_card.pack(fill="x", pady=(0, 12))
 
-        header_row = tk.Frame(issue_card, bg=COLORS["card"])
+        header_row = tk.Frame(issue_card.body, bg=COLORS["card"])
         header_row.pack(fill="x", pady=(0, 12))
 
         tk.Label(
             header_row,
-            text="📖  Issue Book to Student",
+            text="Issue Book to Student",
             font=("Segoe UI", 12, "bold"),
             fg=COLORS["text"],
             bg=COLORS["card"],
@@ -193,7 +186,7 @@ class IssueReturnFrame(tk.Frame):
             pady=4,
         ).pack(side="right")
 
-        form_grid = tk.Frame(issue_card, bg=COLORS["card"])
+        form_grid = tk.Frame(issue_card.body, bg=COLORS["card"])
         form_grid.pack(fill="x")
         form_grid.grid_columnconfigure(0, weight=3)
         form_grid.grid_columnconfigure(1, weight=4)
@@ -253,8 +246,7 @@ class IssueReturnFrame(tk.Frame):
         )
         self.issue_btn.grid(row=1, column=4, sticky="ew")
 
-        # Live student quota bar + visual progress meter
-        self.quota_row = tk.Frame(issue_card, bg=COLORS["success_bg"], padx=12, pady=7)
+        self.quota_row = tk.Frame(issue_card.body, bg=COLORS["success_bg"], padx=12, pady=7)
         self.quota_row.pack(fill="x", pady=(12, 0))
 
         self.quota_banner = tk.Label(
@@ -275,62 +267,53 @@ class IssueReturnFrame(tk.Frame):
         # --------------------------------------------------------------
         # Bottom Card: Records Table & Return Processing
         # --------------------------------------------------------------
-        records_card = tk.Frame(
-            self,
-            bg=COLORS["card"],
-            highlightbackground=COLORS["border"],
-            highlightthickness=1,
-            padx=18,
-            pady=14,
-        )
+        records_card = RoundedCard(self, parent_bg=COLORS["bg"], padx=18, pady=14)
         records_card.pack(fill="both", expand=True)
 
-        toolbar = tk.Frame(records_card, bg=COLORS["card"])
+        toolbar = tk.Frame(records_card.body, bg=COLORS["card"])
         toolbar.pack(fill="x", pady=(0, 12))
 
         tk.Label(
             toolbar,
-            text="📋  Issue & Return Records",
+            text="Issue & Return Records",
             font=("Segoe UI", 11, "bold"),
             fg=COLORS["text"],
             bg=COLORS["card"],
         ).pack(side="left", padx=(0, 14))
 
-        self.search_entry = ttk.Entry(toolbar, textvariable=self.search_var, font=("Segoe UI", 9), width=24)
-        self.search_entry.pack(side="left", padx=(0, 8))
-        self.search_entry.bind("<KeyRelease>", lambda _: self._load_records_table())
+        self.search_box = ModernEntry(
+            toolbar,
+            textvariable=self.search_var,
+            placeholder="Search records... (Ctrl+F)",
+            icon="search",
+            width=22,
+            on_change=self._load_records_table,
+        )
+        self.search_box.pack(side="left", padx=(0, 10))
 
-        pill_box = tk.Frame(toolbar, bg=COLORS["bg"], padx=3, pady=3)
-        pill_box.pack(side="left", padx=(0, 8))
-        for status_opt in ("All", "Issued", "Overdue", "Returned"):
-            pill = tk.Button(
-                pill_box,
-                text=status_opt,
-                font=("Segoe UI", 8, "bold"),
-                relief="flat",
-                bd=0,
-                padx=10,
-                pady=4,
-                cursor="hand2",
-                command=lambda s=status_opt: self._set_status_filter(s),
-            )
-            pill.pack(side="left", padx=1)
-            self._filter_pills[status_opt] = pill
+        self.status_seg = SegmentedControl(
+            toolbar,
+            options=("All", "Issued", "Overdue", "Returned"),
+            initial="All",
+            on_change=self._set_status_filter,
+        )
+        self.status_seg.pack(side="left", padx=(0, 8))
 
         make_button(toolbar, "Reset", self._clear_filters, variant="secondary", padx=10, pady=5).pack(
             side="left"
         )
 
-        make_button(
+        self.return_btn = make_button(
             toolbar,
-            "✔ Process Return",
+            "Process Return",
             self._handle_return_selected,
             variant="success",
             padx=14,
             pady=6,
-        ).pack(side="right")
+        )
+        self.return_btn.pack(side="right")
 
-        table_wrap = tk.Frame(records_card, bg=COLORS["card"])
+        table_wrap = tk.Frame(records_card.body, bg=COLORS["card"])
         table_wrap.pack(fill="both", expand=True)
 
         columns = (
@@ -381,7 +364,7 @@ class IssueReturnFrame(tk.Frame):
         self.tree.bind("<Double-1>", lambda _: self._handle_return_selected())
 
         self.footer_label = tk.Label(
-            records_card,
+            records_card.body,
             text="",
             font=("Segoe UI", 9),
             fg=COLORS["muted"],
@@ -389,24 +372,14 @@ class IssueReturnFrame(tk.Frame):
             anchor="w",
         )
         self.footer_label.pack(fill="x", pady=(8, 0))
-        self._update_filter_pills()
 
     def focus_search(self) -> None:
-        self.search_entry.focus_set()
-        self.search_entry.select_range(0, tk.END)
+        self.search_box.entry.focus_set()
+        self.search_box.entry.select_range(0, tk.END)
 
     def _set_status_filter(self, status_opt: str) -> None:
         self.status_filter_var.set(status_opt)
-        self._update_filter_pills()
         self._load_records_table()
-
-    def _update_filter_pills(self) -> None:
-        active = self.status_filter_var.get()
-        for opt, btn in self._filter_pills.items():
-            if opt == active:
-                btn.config(bg=COLORS["primary"], fg="#FFFFFF")
-            else:
-                btn.config(bg=COLORS["bg"], fg=COLORS["secondary"])
 
     def _update_student_quota_banner(self) -> None:
         student = self._student_map.get(self.student_var.get())
@@ -505,7 +478,7 @@ class IssueReturnFrame(tk.Frame):
 
         records = self.db.get_all_issue_records(
             status_filter=self.status_filter_var.get(),
-            search_query=self.search_var.get(),
+            search_query=self.search_box.get_value(),
         )
 
         active_count = 0
@@ -543,14 +516,15 @@ class IssueReturnFrame(tk.Frame):
         self.footer_label.config(
             text=(
                 f"Showing {len(records)} record(s)  •  Active: {active_count}  •  "
-                f"Overdue: {overdue_count}  •  Click any column header to sort  •  "
-                f"Double-click an active row to process return"
+                f"Overdue: {overdue_count}  •  Double-click an active row to process return"
             )
         )
 
     def _clear_filters(self) -> None:
-        self.search_var.set("")
-        self._set_status_filter("All")
+        self.search_box.clear()
+        self.status_seg.select("All", trigger=False)
+        self.status_filter_var.set("All")
+        self._load_records_table()
 
     def _handle_issue_book(self) -> None:
         student = self._student_map.get(self.student_var.get())
@@ -628,55 +602,30 @@ class StudentBorrowingsFrame(tk.Frame):
         self.db = db
         self.student_user = student_user
         self.filter_var = tk.StringVar(value="Active Loans")
-        self._filter_pills: Dict[str, tk.Button] = {}
 
         self._build_ui()
         self.refresh_data()
 
     def _build_ui(self) -> None:
-        toolbar = tk.Frame(
-            self,
-            bg=COLORS["card"],
-            highlightbackground=COLORS["border"],
-            highlightthickness=1,
-            padx=18,
-            pady=14,
-        )
-        toolbar.pack(fill="x", pady=(0, 14))
+        toolbar_card = RoundedCard(self, parent_bg=COLORS["bg"], padx=18, pady=14)
+        toolbar_card.pack(fill="x", pady=(0, 12))
 
         tk.Label(
-            toolbar,
-            text="📖  My Borrowed Books & Fine Details",
+            toolbar_card.body,
+            text="My Borrowed Books & Fine Details",
             font=("Segoe UI", 12, "bold"),
             fg=COLORS["text"],
             bg=COLORS["card"],
         ).pack(side="left")
 
-        pill_box = tk.Frame(toolbar, bg=COLORS["bg"], padx=3, pady=3)
-        pill_box.pack(side="right")
-        for opt in ("Active Loans", "All History", "Returned"):
-            pill = tk.Button(
-                pill_box,
-                text=opt,
-                font=("Segoe UI", 8, "bold"),
-                relief="flat",
-                bd=0,
-                padx=12,
-                pady=5,
-                cursor="hand2",
-                command=lambda m=opt: self._set_filter(m),
-            )
-            pill.pack(side="left", padx=1)
-            self._filter_pills[opt] = pill
+        SegmentedControl(
+            toolbar_card.body,
+            options=("Active Loans", "All History", "Returned"),
+            initial="Active Loans",
+            on_change=self._set_filter,
+        ).pack(side="right")
 
-        table_card = tk.Frame(
-            self,
-            bg=COLORS["card"],
-            highlightbackground=COLORS["border"],
-            highlightthickness=1,
-            padx=18,
-            pady=14,
-        )
+        table_card = RoundedCard(self, parent_bg=COLORS["bg"], padx=18, pady=14)
         table_card.pack(fill="both", expand=True)
 
         columns = (
@@ -691,7 +640,7 @@ class StudentBorrowingsFrame(tk.Frame):
             "fine",
             "status",
         )
-        table_wrap = tk.Frame(table_card, bg=COLORS["card"])
+        table_wrap = tk.Frame(table_card.body, bg=COLORS["card"])
         table_wrap.pack(fill="both", expand=True)
 
         self.tree = ttk.Treeview(table_wrap, columns=columns, show="headings", selectmode="browse")
@@ -729,7 +678,7 @@ class StudentBorrowingsFrame(tk.Frame):
         self.tree.tag_configure("returned", background=COLORS["row_alt"], foreground=COLORS["success"])
 
         self.summary_label = tk.Label(
-            table_card,
+            table_card.body,
             text="",
             font=("Segoe UI", 9),
             fg=COLORS["muted"],
@@ -737,20 +686,10 @@ class StudentBorrowingsFrame(tk.Frame):
             anchor="w",
         )
         self.summary_label.pack(fill="x", pady=(10, 0))
-        self._update_pills()
 
     def _set_filter(self, mode: str) -> None:
         self.filter_var.set(mode)
-        self._update_pills()
         self.refresh_data()
-
-    def _update_pills(self) -> None:
-        active = self.filter_var.get()
-        for opt, btn in self._filter_pills.items():
-            if opt == active:
-                btn.config(bg=COLORS["primary"], fg="#FFFFFF")
-            else:
-                btn.config(bg=COLORS["bg"], fg=COLORS["secondary"])
 
     def refresh_data(self) -> None:
         for iid in self.tree.get_children():

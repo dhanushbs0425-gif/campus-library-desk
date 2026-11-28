@@ -48,19 +48,19 @@ def configure_ttk_styles(root: tk.Tk) -> None:
         background=COLORS["card"],
         fieldbackground=COLORS["card"],
         foreground=COLORS["text"],
-        rowheight=34,
+        rowheight=36,
         font=("Segoe UI", 9),
         borderwidth=0,
     )
     style.configure(
         "Treeview.Heading",
-        background="#E2E8F0",
-        foreground=COLORS["text"],
+        background="#F8FAFC",
+        foreground=COLORS["secondary"],
         font=("Segoe UI", 9, "bold"),
-        padding=(8, 8),
+        padding=(10, 9),
         relief="flat",
     )
-    style.map("Treeview.Heading", background=[("active", "#CBD5E1")])
+    style.map("Treeview.Heading", background=[("active", "#E2E8F0")])
     style.map(
         "Treeview",
         background=[("selected", "#DBEAFE")],

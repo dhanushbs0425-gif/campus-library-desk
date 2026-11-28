@@ -1,17 +1,23 @@
 """
-login.py - Authentication UI for Campus Library Desk (Pure Python + Tkinter).
+login.py - High-Level Desktop Login UI for Campus Library Desk.
 
-Provides a modern two-panel desktop login interface with:
-- Role-based authentication (Student & Librarian) via SQLite
-- Rounded primary Sign In button and focus-ring feedback
-- Password visibility toggle
+Provides a modern two-panel Tkinter login interface with:
+- Crisp vector Canvas icons and rounded elevated cards
+- ModernEntry fields with focus rings and password visibility toggle
 - Security lockout blocking login after 3 incorrect attempts
 """
 
 import tkinter as tk
 from typing import Any, Callable, Dict
 
-from books import COLORS, RoundedButton
+from books import (
+    COLORS,
+    ModernEntry,
+    RoundedButton,
+    RoundedCard,
+    draw_rounded_rect,
+    draw_vector_icon,
+)
 from database import AuthenticationError, DatabaseManager, MAX_LOGIN_ATTEMPTS
 
 
@@ -39,29 +45,24 @@ class LoginFrame(tk.Frame):
 
     def _build_ui(self) -> None:
         self.grid_rowconfigure(0, weight=1)
-        self.grid_columnconfigure(0, weight=43, minsize=400)
-        self.grid_columnconfigure(1, weight=57, minsize=480)
+        self.grid_columnconfigure(0, weight=44, minsize=410)
+        self.grid_columnconfigure(1, weight=56, minsize=490)
 
         # --------------------------------------------------------------
-        # Left Panel: Dark Navy Branding & System Overview
+        # Left Panel: Dark Navy Branding & Vector Feature Cards
         # --------------------------------------------------------------
-        left_panel = tk.Frame(self, bg=COLORS["navy"], padx=46, pady=44)
+        left_panel = tk.Frame(self, bg=COLORS["navy"], padx=46, pady=42)
         left_panel.grid(row=0, column=0, sticky="nsew")
         left_panel.grid_rowconfigure(4, weight=1)
 
         logo_canvas = tk.Canvas(
             left_panel, width=64, height=64, bg=COLORS["navy"], highlightthickness=0
         )
-        logo_canvas.grid(row=0, column=0, sticky="w", pady=(8, 20))
-        logo_canvas.create_oval(2, 2, 62, 62, fill="#1D4ED8", outline="#60A5FA", width=2)
-        logo_canvas.create_polygon(
-            17, 22, 32, 25, 32, 44, 17, 41,
-            fill="#FFFFFF", outline="#E2E8F0", width=1,
+        logo_canvas.grid(row=0, column=0, sticky="w", pady=(8, 18))
+        draw_rounded_rect(
+            logo_canvas, 2, 2, 62, 62, radius=16, fill="#1D4ED8", outline="#60A5FA", width=2
         )
-        logo_canvas.create_polygon(
-            47, 22, 32, 25, 32, 44, 47, 41,
-            fill="#DBEAFE", outline="#E2E8F0", width=1,
-        )
+        draw_vector_icon(logo_canvas, "book", "#FFFFFF", size=32, offset_x=16, offset_y=16)
 
         tk.Label(
             left_panel,
@@ -79,32 +80,40 @@ class LoginFrame(tk.Frame):
             fg="#93C5FD",
             bg=COLORS["navy"],
             anchor="w",
-        ).grid(row=2, column=0, sticky="w", pady=(4, 28))
+        ).grid(row=2, column=0, sticky="w", pady=(4, 26))
 
         highlights_frame = tk.Frame(left_panel, bg=COLORS["navy"])
         highlights_frame.grid(row=3, column=0, sticky="ew")
 
         features = [
-            ("📚", "Unified Book Catalogue", "Instant search across titles, authors, categories & IDs"),
-            ("🔄", "Automated Issue & Return", "7-day loan window & up to 3 active books per student"),
-            ("💰", "Smart Fine Engine", "₹2/day overdue calculation capped at ₹50 per book"),
-            ("🔐", "Role-Based Portal", "Dedicated workspaces for Students and Librarians"),
+            ("search", "Unified Book Catalogue", "Instant search across titles, authors, categories & IDs"),
+            ("swap", "Automated Issue & Return", "7-day loan window & up to 3 active books per student"),
+            ("clock", "Smart Fine Engine", "₹2/day overdue calculation capped at ₹50 per book"),
+            ("shield", "Role-Based Portal", "Dedicated workspaces for Students and Librarians"),
         ]
-        for idx, (icon, title, desc) in enumerate(features):
-            card_row = tk.Frame(
+        for idx, (icon_kind, title, desc) in enumerate(features):
+            f_card = RoundedCard(
                 highlights_frame,
-                bg=COLORS["navy_light"],
-                highlightbackground=COLORS["navy_border"],
-                highlightthickness=1,
+                parent_bg=COLORS["navy"],
+                card_bg=COLORS["navy_light"],
+                border_color=COLORS["navy_border"],
+                radius=12,
                 padx=14,
                 pady=10,
+                shadow=False,
             )
-            card_row.grid(row=idx, column=0, sticky="ew", pady=(0, 10))
-            tk.Label(
-                card_row, text=icon, font=("Segoe UI Emoji", 13), bg=COLORS["navy_light"], fg="#FFFFFF"
-            ).pack(side="left", anchor="n", padx=(0, 12))
-            txt_f = tk.Frame(card_row, bg=COLORS["navy_light"])
-            txt_f.pack(side="left", fill="x")
+            f_card.grid(row=idx, column=0, sticky="ew", pady=(0, 10))
+            highlights_frame.grid_columnconfigure(0, weight=1)
+
+            ic_wrap = tk.Canvas(
+                f_card.body, width=34, height=34, bg=COLORS["navy_light"], highlightthickness=0
+            )
+            ic_wrap.pack(side="left", padx=(0, 12))
+            draw_rounded_rect(ic_wrap, 1, 1, 33, 33, radius=9, fill="#1E3A8A", outline="")
+            draw_vector_icon(ic_wrap, icon_kind, "#93C5FD", size=18, offset_x=8, offset_y=8)
+
+            txt_f = tk.Frame(f_card.body, bg=COLORS["navy_light"])
+            txt_f.pack(side="left", fill="x", expand=True)
             tk.Label(
                 txt_f, text=title, font=("Segoe UI", 10, "bold"), fg="#FFFFFF", bg=COLORS["navy_light"], anchor="w"
             ).pack(anchor="w")
@@ -112,37 +121,39 @@ class LoginFrame(tk.Frame):
                 txt_f, text=desc, font=("Segoe UI", 9), fg="#CBD5E1", bg=COLORS["navy_light"], anchor="w"
             ).pack(anchor="w")
 
-        footer_badge = tk.Frame(
+        footer_card = RoundedCard(
             left_panel,
-            bg=COLORS["navy_light"],
-            highlightbackground=COLORS["navy_border"],
-            highlightthickness=1,
+            parent_bg=COLORS["navy"],
+            card_bg=COLORS["navy_deep"],
+            border_color=COLORS["navy_border"],
+            radius=12,
             padx=16,
-            pady=14,
+            pady=12,
+            shadow=False,
         )
-        footer_badge.grid(row=5, column=0, sticky="ew", pady=(14, 0))
+        footer_card.grid(row=5, column=0, sticky="ew", pady=(12, 0))
 
         tk.Label(
-            footer_badge,
+            footer_card.body,
             text="PYTHON DESKTOP • SQLITE STORAGE",
             font=("Segoe UI", 8, "bold"),
             fg="#60A5FA",
-            bg=COLORS["navy_light"],
+            bg=COLORS["navy_deep"],
             anchor="w",
         ).pack(anchor="w")
         tk.Label(
-            footer_badge,
+            footer_card.body,
             text="Secured with salted PBKDF2-HMAC-SHA256 authentication and persistent local storage.",
             font=("Segoe UI", 9),
             fg="#CBD5E1",
-            bg=COLORS["navy_light"],
-            wraplength=310,
+            bg=COLORS["navy_deep"],
+            wraplength=320,
             justify="left",
             anchor="w",
-        ).pack(anchor="w", pady=(4, 0))
+        ).pack(anchor="w", pady=(3, 0))
 
         # --------------------------------------------------------------
-        # Right Panel: Elevated White Sign-In Card
+        # Right Panel: Rounded Elevated Sign-In Card
         # --------------------------------------------------------------
         right_panel = tk.Frame(self, bg=COLORS["bg"])
         right_panel.grid(row=0, column=1, sticky="nsew")
@@ -151,19 +162,20 @@ class LoginFrame(tk.Frame):
         right_panel.grid_columnconfigure(0, weight=1)
         right_panel.grid_columnconfigure(2, weight=1)
 
-        card = tk.Frame(
+        card = RoundedCard(
             right_panel,
-            bg=COLORS["card"],
-            highlightbackground=COLORS["border"],
-            highlightthickness=1,
-            padx=42,
-            pady=38,
-            width=430,
+            parent_bg=COLORS["bg"],
+            card_bg=COLORS["card"],
+            border_color=COLORS["border"],
+            radius=18,
+            padx=38,
+            pady=34,
+            shadow=True,
         )
         card.grid(row=1, column=1, padx=32, pady=24, sticky="ew")
 
         tk.Label(
-            card,
+            card.body,
             text="Welcome Back",
             font=("Segoe UI", 22, "bold"),
             fg=COLORS["text"],
@@ -172,7 +184,7 @@ class LoginFrame(tk.Frame):
         ).pack(fill="x")
 
         tk.Label(
-            card,
+            card.body,
             text="Sign in with your Student or Librarian credentials.",
             font=("Segoe UI", 10),
             fg=COLORS["muted"],
@@ -181,7 +193,7 @@ class LoginFrame(tk.Frame):
         ).pack(fill="x", pady=(4, 22))
 
         self.alert_frame = tk.Frame(
-            card,
+            card.body,
             bg=COLORS["danger_bg"],
             highlightbackground="#FECACA",
             highlightthickness=1,
@@ -200,93 +212,65 @@ class LoginFrame(tk.Frame):
         )
         self.alert_label.pack(fill="x")
 
-        # Username
         tk.Label(
-            card,
+            card.body,
             text="Username",
-            font=("Segoe UI", 10, "bold"),
+            font=("Segoe UI", 9, "bold"),
             fg=COLORS["text"],
             bg=COLORS["card"],
             anchor="w",
-        ).pack(fill="x", pady=(6, 5))
+        ).pack(fill="x", pady=(4, 5))
 
-        user_box = tk.Frame(
-            card, bg=COLORS["card"], highlightbackground=COLORS["input_border"], highlightthickness=1
-        )
-        user_box.pack(fill="x", pady=(0, 15))
-        self.username_entry = tk.Entry(
-            user_box,
+        self.user_input = ModernEntry(
+            card.body,
             textvariable=self.username_var,
-            font=("Segoe UI", 11),
-            bg=COLORS["card"],
-            fg=COLORS["text"],
-            relief="flat",
-            bd=0,
+            placeholder="Enter your username",
+            width=32,
+            on_return=lambda: self.pw_input.entry.focus_set(),
         )
-        self.username_entry.pack(fill="x", padx=12, pady=10)
-        self.username_entry.bind(
-            "<FocusIn>",
-            lambda _: user_box.config(highlightbackground=COLORS["primary"], highlightthickness=2),
-        )
-        self.username_entry.bind(
-            "<FocusOut>",
-            lambda _: user_box.config(highlightbackground=COLORS["input_border"], highlightthickness=1),
-        )
-        self.username_entry.bind("<Return>", lambda _: self.password_entry.focus_set())
+        self.user_input.pack(fill="x", pady=(0, 16))
 
-        # Password
         tk.Label(
-            card,
+            card.body,
             text="Password",
-            font=("Segoe UI", 10, "bold"),
+            font=("Segoe UI", 9, "bold"),
             fg=COLORS["text"],
             bg=COLORS["card"],
             anchor="w",
         ).pack(fill="x", pady=(0, 5))
 
-        pw_box = tk.Frame(
-            card, bg=COLORS["card"], highlightbackground=COLORS["input_border"], highlightthickness=1
-        )
-        pw_box.pack(fill="x", pady=(0, 10))
-        self.password_entry = tk.Entry(
-            pw_box,
+        pw_row = tk.Frame(card.body, bg=COLORS["card"])
+        pw_row.pack(fill="x", pady=(0, 10))
+
+        self.pw_input = ModernEntry(
+            pw_row,
             textvariable=self.password_var,
-            font=("Segoe UI", 11),
-            bg=COLORS["card"],
-            fg=COLORS["text"],
-            relief="flat",
-            bd=0,
-            show="•",
+            placeholder="Enter your password",
+            show_char="•",
+            width=26,
+            on_return=self._handle_login,
         )
-        self.password_entry.pack(side="left", fill="x", expand=True, padx=(12, 4), pady=10)
-        self.password_entry.bind(
-            "<FocusIn>",
-            lambda _: pw_box.config(highlightbackground=COLORS["primary"], highlightthickness=2),
-        )
-        self.password_entry.bind(
-            "<FocusOut>",
-            lambda _: pw_box.config(highlightbackground=COLORS["input_border"], highlightthickness=1),
-        )
-        self.password_entry.bind("<Return>", lambda _: self._handle_login())
+        self.pw_input.pack(side="left", fill="x", expand=True)
 
         self.toggle_btn = tk.Button(
-            pw_box,
+            pw_row,
             text="Show",
             font=("Segoe UI", 9, "bold"),
             fg=COLORS["primary"],
-            bg=COLORS["card"],
-            activebackground=COLORS["primary_soft"],
+            bg=COLORS["primary_soft"],
+            activebackground="#DBEAFE",
             activeforeground=COLORS["primary_hover"],
             relief="flat",
             bd=0,
             padx=12,
+            pady=9,
             cursor="hand2",
             command=self._toggle_password,
         )
-        self.toggle_btn.pack(side="right", padx=(0, 4))
+        self.toggle_btn.pack(side="right", padx=(8, 0))
 
         self.attempts_label = tk.Label(
-            card,
+            card.body,
             text=f"Security policy: Access blocks after {MAX_LOGIN_ATTEMPTS} consecutive failed attempts.",
             font=("Segoe UI", 9),
             fg=COLORS["muted"],
@@ -296,22 +280,22 @@ class LoginFrame(tk.Frame):
         self.attempts_label.pack(fill="x", pady=(2, 20))
 
         self.login_btn = RoundedButton(
-            card,
+            card.body,
             text="Sign In to Library Desk",
             command=self._handle_login,
             variant="primary",
-            width=346,
+            width=350,
             height=44,
             radius=10,
             parent_bg=COLORS["card"],
         )
         self.login_btn.pack(fill="x")
 
-        self.username_entry.focus_set()
+        self.user_input.entry.focus_set()
 
     def _toggle_password(self) -> None:
         self.show_password = not self.show_password
-        self.password_entry.config(show="" if self.show_password else "•")
+        self.pw_input.set_mask(not self.show_password)
         self.toggle_btn.config(text="Hide" if self.show_password else "Show")
 
     def _display_error(self, message: str) -> None:
@@ -324,8 +308,8 @@ class LoginFrame(tk.Frame):
         if self.is_blocked:
             return
 
-        username = self.username_var.get().strip()
-        password = self.password_var.get()
+        username = self.user_input.get_value().strip()
+        password = self.pw_input.get_value()
 
         try:
             user = self.db.authenticate_user(username, password)
@@ -343,8 +327,8 @@ class LoginFrame(tk.Frame):
                     text="Login disabled for security (3/3 failed attempts).",
                     fg=COLORS["danger_hover"],
                 )
-                self.username_entry.config(state="disabled")
-                self.password_entry.config(state="disabled")
+                self.user_input.set_disabled(True)
+                self.pw_input.set_disabled(True)
                 self.toggle_btn.config(state="disabled")
                 self.login_btn.set_disabled(True)
             else:
@@ -353,8 +337,8 @@ class LoginFrame(tk.Frame):
                     text=f"Failed attempts: {self.failed_attempts} / {MAX_LOGIN_ATTEMPTS}",
                     fg=COLORS["danger_hover"],
                 )
-                self.password_var.set("")
-                self.password_entry.focus_set()
+                self.pw_input.clear()
+                self.pw_input.entry.focus_set()
             return
 
         self.failed_attempts = 0
